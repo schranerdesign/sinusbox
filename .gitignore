@@ -1,0 +1,7 @@
+build/
+*.wav
+*.bmp
+*.png
+groovebox.proj
+build-arm64/
+dist/

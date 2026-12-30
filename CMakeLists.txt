@@ -1,0 +1,13 @@
+cmake_minimum_required(VERSION 3.16)
+project(groovebox CXX)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+if(NOT CMAKE_BUILD_TYPE)
+  set(CMAKE_BUILD_TYPE Release)
+endif()
+find_package(SDL2 REQUIRED)
+add_executable(groovebox src/main.cpp src/engine.cpp src/ui.cpp)
+target_link_libraries(groovebox PRIVATE SDL2::SDL2)
+target_compile_options(groovebox PRIVATE -Wall -Wextra -O2)
+# Ship one self-contained binary: only libc and SDL2 come from the device.
+target_link_options(groovebox PRIVATE -static-libstdc++ -static-libgcc)
