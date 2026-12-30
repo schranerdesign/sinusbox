@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Groovebox</title>
+<meta name="claude:search" content="A self-evolving groovebox that runs in the browser: five generative tracks (kick, hat, bass, dub chord, FM blip) driven by Euclidean, Turing machine, logic and chaos sequencers. Played with the keyboard or a gamepad, Elektron-style macro encoders and live parameter locks. Minimal monochrome screen in a dark handheld-style housing, like a portable drum machine or synth.">
+<style>
+:root{color-scheme:dark;--bg:#0b0b0a;--ink:#e2ded4;--mid:#8c8982;--dim:#4e4c48;--acc:#ec622e}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 ui-monospace,"JetBrains Mono",Menlo,monospace;overflow-x:clip}
+main{max-width:1000px;margin:0 auto;padding:20px 16px 40px}
+h1{font-size:18px;font-weight:600;margin:0 0 4px;letter-spacing:0}
+p{margin:0;color:var(--mid)}
+.screen{position:relative;margin:18px 0;aspect-ratio:4/3;width:100%;background:#000;border:1px solid #222}
+canvas{display:block;width:100%;height:100%;image-rendering:pixelated;outline:none}
+#start{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(11,11,10,.92);border:0;color:var(--ink);font:inherit;font-size:16px;cursor:pointer}
+#start span{border:1px solid var(--acc);color:var(--acc);padding:12px 22px}
+#start:focus-visible span{outline:2px solid var(--ink);outline-offset:4px}
+#status{font-size:13px;color:var(--dim)}
+.keys{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:2px 28px;margin-top:6px}
+.keys div{display:flex;gap:12px;padding:5px 0;border-bottom:1px solid #1d1d1b}
+kbd{font:inherit;color:var(--ink);min-width:9.5em}
+.keys span{color:var(--mid)}
+h2{font-size:14px;font-weight:600;margin:26px 0 4px;color:var(--ink)}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+<h1>Groovebox</h1>
+<p>Selbst-evolvierender Dub-Techno-Prototyp. Gleicher Code wie auf dem RG35XX.</p>
+<div class="screen">
+  <canvas id="canvas" tabindex="0" oncontextmenu="event.preventDefault()"></canvas>
+  <button id="start" type="button"><span>Klicken zum Starten</span></button>
+</div>
+<p id="status">Lädt …</p>
+<h2>Steuerung (Tastatur oder Gamepad)</h2>
+<div class="keys" id="keys"></div>
+</main>
+<script>
+{
+const keys = [
+  ["Enter / Leertaste", "Play / Stop"],
+  ["↑ ↓", "Spur wählen"],
+  ["← →", "Seite wählen"],
+  ["Q W E R halten + Pfeile", "Encoder (L1 L2 R1 R2): ↑↓ oberer, ←→ unterer Wert"],
+  ["Z halten + Encoder", "P-Lock auf laufende Steps"],
+  ["X", "Spur muten"],
+  ["S halten (+ Pfeile)", "Glitch / Beat-Repeat"],
+  ["A", "Impuls"],
+  ["Backspace + A", "Spur verwildern"],
+  ["Backspace + X", "Solo"],
+  ["Backspace + Z", "Locks löschen"],
+  ["Backspace + ↑↓ / ←→", "Tempo ±1 / ±0.1"],
+  ["Backspace + Enter", "Speichern (auch automatisch alle 10 s)"],
+];
+document.getElementById("keys").innerHTML = keys.map(([k, v]) => `<div><kbd>${k}</kbd><span>${v}</span></div>`).join("");
+const status = document.getElementById("status");
+const canvas = document.getElementById("canvas");
+const start = document.getElementById("start");
+let ready = false;
+window.Module = {
+  canvas,
+  print: t => console.log(t),
+  printErr: t => console.warn(t),
+  setStatus: t => { if (t) status.textContent = t; },
+  noInitialRun: true,
+  onRuntimeInitialized() {
+    ready = true;
+    status.textContent = "Bereit. Fenster anklicken, damit die Tasten ankommen.";
+  },
+};
+start.addEventListener("click", () => {
+  if (!ready) { status.textContent = "Noch nicht geladen, einen Moment …"; return; }
+  start.remove();
+  canvas.focus();
+  try { Module.callMain([]); } catch (e) { if (e !== "unwind") status.textContent = "Fehler: " + e; }
+  status.textContent = "Läuft. Enter startet die Musik.";
+});
+canvas.addEventListener("pointerdown", () => canvas.focus());
+}
+</script>
+{{{ SCRIPT }}}
+</body>
+</html>

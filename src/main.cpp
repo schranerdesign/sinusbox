@@ -4,6 +4,9 @@
 //   groovebox --render out.wav SECONDS       render the default project offline
 //   groovebox --screenshot out.bmp           draw one frame to a BMP after 8 s of play
 #include <SDL.h>
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#endif
 
 #include <chrono>
 #include <cstdio>
@@ -25,6 +28,20 @@ bool held[B_COUNT] = {};
 Uint32 downAt[B_COUNT] = {}, lastRep[B_COUNT] = {};
 std::vector<int> shoulders;  // columns in press order
 bool quit = false;
+
+#ifdef __EMSCRIPTEN__
+// The browser has no lasting files: mirror the project file into localStorage.
+EM_JS(void, webRestore, (const char* path), {
+    try {
+        const t = localStorage.getItem("groovebox.proj");
+        if (t) FS.writeFile(UTF8ToString(path), t);
+    } catch (e) {}
+});
+EM_JS(void, webPersist, (const char* path), {
+    try { localStorage.setItem("groovebox.proj", FS.readFile(UTF8ToString(path), {encoding: "utf8"})); } catch (e) {}
+});
+Uint32 lastAutosave = 0;
+#endif
 
 void audioCallback(void*, Uint8* stream, int bytes) {
     engine.process(reinterpret_cast<float*>(stream), bytes / int(sizeof(float) * 2));
@@ -98,10 +115,15 @@ void press(Btn b) {
             toast(held[B_SELECT] ? "REWILD" : "IMPULSE");
             break;
         case B_START:
-            if (held[B_SELECT]) toast(engine.save(projectPath) ? "SAVED" : "SAVE FAILED");
+            if (held[B_SELECT]) {
+                toast(engine.save(projectPath) ? "SAVED" : "SAVE FAILED");
+#ifdef __EMSCRIPTEN__
+                webPersist(projectPath);
+#endif
+            }
             else engine.setPlaying(!engine.playing);
             break;
-        case B_MENU: quit = true; break;
+        case B_MENU: toast("HOLD TO QUIT"); break;
         default: break;
     }
 }
@@ -119,6 +141,9 @@ void release(Btn b) {
 
 void repeats() {
     Uint32 now = SDL_GetTicks();
+#ifndef __EMSCRIPTEN__
+    if (held[B_MENU] && now - downAt[B_MENU] > 900) quit = true;  // quit only when held
+#endif
     for (int b = B_UP; b <= B_RIGHT; b++) {
         if (!held[b]) continue;
         Uint32 age = now - downAt[b];
@@ -243,6 +268,25 @@ int renderWav(const char* path, double seconds) {
     return 0;
 }
 
+SDL_Renderer* gRen = nullptr;
+
+
+void frame() {
+    SDL_Event ev;
+    while (SDL_PollEvent(&ev)) handle(ev);
+    repeats();
+    syncUi();
+    uiDraw(gRen, engine, ui);
+    SDL_RenderPresent(gRen);
+#ifdef __EMSCRIPTEN__
+    if (SDL_GetTicks() - lastAutosave > 10000) {
+        lastAutosave = SDL_GetTicks();
+        { AudioLock lk; engine.save(projectPath); }
+        webPersist(projectPath);
+    }
+#endif
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -257,6 +301,9 @@ int main(int argc, char** argv) {
 
     bool shot = argc >= 3 && !strcmp(argv[1], "--screenshot");
     if (!shot && argc >= 2) projectPath = argv[1];
+#ifdef __EMSCRIPTEN__
+    webRestore(projectPath);
+#endif
     if (!shot && engine.load(projectPath)) printf("loaded %s\n", projectPath);
 
     if (shot) {
@@ -289,6 +336,7 @@ int main(int argc, char** argv) {
                                        SCREEN_W * scale, SCREEN_H * scale,
                                        fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : SDL_WINDOW_RESIZABLE);
     SDL_Renderer* ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
+    gRen = ren;
     if (!ren) ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_SOFTWARE);
     SDL_RenderSetLogicalSize(ren, SCREEN_W, SCREEN_H);
     SDL_ShowCursor(fullscreen ? SDL_DISABLE : SDL_ENABLE);
@@ -298,24 +346,27 @@ int main(int argc, char** argv) {
     want.freq = 48000;
     want.format = AUDIO_F32SYS;
     want.channels = 2;
+#ifdef __EMSCRIPTEN__
+    want.samples = 2048;  // browsers need a bigger buffer to stay glitch-free
+#else
     want.samples = 512;
+#endif
     want.callback = audioCallback;
     audioDev = SDL_OpenAudioDevice(nullptr, 0, &want, &have, 0);
     if (!audioDev) fprintf(stderr, "audio: %s\n", SDL_GetError());
     else SDL_PauseAudioDevice(audioDev, 0);
 
+#ifdef __EMSCRIPTEN__
+    (void)win;
+    emscripten_set_main_loop(frame, 0, 1);
+#else
     while (!quit) {
-        SDL_Event ev;
-        while (SDL_PollEvent(&ev)) handle(ev);
-        repeats();
-        syncUi();
-        uiDraw(ren, engine, ui);
-        SDL_RenderPresent(ren);
+        frame();
         if (!(SDL_GetWindowFlags(win) & SDL_WINDOW_SHOWN)) SDL_Delay(16);
     }
-
     if (audioDev) SDL_CloseAudioDevice(audioDev);
     engine.save(projectPath);
     SDL_Quit();
+#endif
     return 0;
 }
