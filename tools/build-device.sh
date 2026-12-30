@@ -11,9 +11,9 @@ ENGINE=${ENGINE:-$(command -v podman || command -v docker)}
   apt-get install -y -qq --no-install-recommends g++ cmake make libsdl2-dev >/dev/null
   cmake -S . -B build-arm64 -DCMAKE_BUILD_TYPE=Release >/dev/null
   cmake --build build-arm64 -j"$(nproc)"
-  ./build-arm64/groovebox --render /tmp/test.wav 10
+  ./build-arm64/sinusbox --render /tmp/test.wav 10
 '
-mkdir -p dist/groovebox
-cp build-arm64/groovebox dist/groovebox/groovebox
-cp port/Groovebox.sh dist/
+rm -rf dist && mkdir -p dist/sinusbox
+cp build-arm64/sinusbox dist/sinusbox/sinusbox
+cp port/Sinusbox.sh dist/
 echo "built dist/"

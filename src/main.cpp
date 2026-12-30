@@ -1,8 +1,9 @@
-// Groovebox: SDL front end, input mapping, offline render and screenshot modes.
+// Sinusbox: SDL front end, input mapping, offline render and screenshot modes.
 //
-//   groovebox [project-file]                 run (default file: groovebox.proj)
-//   groovebox --render out.wav SECONDS       render the default project offline
-//   groovebox --screenshot out.bmp           draw one frame to a BMP after 8 s of play
+//   sinusbox [data-dir]                       run (default: ~/.local/share/sinusbox)
+//   sinusbox --render out.wav SECONDS [TRACK] render the default song offline
+//   sinusbox --screenshot out.bmp [PAGE] [VIEW]  draw one frame after 8 s of play
+//                                             (PAGE 8 = song menu, 9 = name entry)
 #include <SDL.h>
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
@@ -14,55 +15,63 @@
 #include <vector>
 
 #include "engine.h"
+#include "input.h"
+#include "library.h"
+#include "menu.h"
 #include "ui.h"
 
 namespace {
 
-enum Btn { B_UP, B_DOWN, B_LEFT, B_RIGHT, B_A, B_B, B_X, B_Y, B_L1, B_L2, B_R1, B_R2, B_START, B_SELECT, B_MENU, B_COUNT };
-
 Engine engine;
 UIState ui;
+Library lib;
+Menu menu;
+MenuHost host;
 SDL_AudioDeviceID audioDev = 0;
-const char* projectPath = "groovebox.proj";
+SDL_Renderer* gRen = nullptr;
 bool held[B_COUNT] = {};
 Uint32 downAt[B_COUNT] = {}, lastRep[B_COUNT] = {};
 std::vector<int> shoulders;  // columns in press order
+bool selectUsed = false;     // SELECT was used as a modifier, so releasing it does not mute
 bool quit = false;
-
-#ifdef __EMSCRIPTEN__
-// The browser has no lasting files: mirror the project file into localStorage.
-EM_JS(void, webRestore, (const char* path), {
-    try {
-        const t = localStorage.getItem("groovebox.proj");
-        if (t) FS.writeFile(UTF8ToString(path), t);
-    } catch (e) {}
-});
-EM_JS(void, webPersist, (const char* path), {
-    try { localStorage.setItem("groovebox.proj", FS.readFile(UTF8ToString(path), {encoding: "utf8"})); } catch (e) {}
-});
-Uint32 lastAutosave = 0;
-#endif
+Uint32 lastAutosave = 0, lastPower = 0;
 
 void audioCallback(void*, Uint8* stream, int bytes) {
     engine.process(reinterpret_cast<float*>(stream), bytes / int(sizeof(float) * 2));
 }
-
+void lockAudio() { if (audioDev) SDL_LockAudioDevice(audioDev); }
+void unlockAudio() { if (audioDev) SDL_UnlockAudioDevice(audioDev); }
 struct AudioLock {
-    AudioLock() { if (audioDev) SDL_LockAudioDevice(audioDev); }
-    ~AudioLock() { if (audioDev) SDL_UnlockAudioDevice(audioDev); }
+    AudioLock() { lockAudio(); }
+    ~AudioLock() { unlockAudio(); }
 };
 
-void toast(const char* msg) {
+void persist() {
+#ifdef __EMSCRIPTEN__
+    EM_ASM(FS.syncfs(false, function(err) {}););
+#endif
+}
+
+void toast(const std::string& msg) {
     ui.toast = msg;
-    ui.toastUntil = SDL_GetTicks() + 1400;
+    ui.toastUntil = SDL_GetTicks() + 1600;
+}
+
+void saveWork() {
+    { AudioLock lk; engine.save(lib.workPath().c_str()); }
+    persist();
 }
 
 int colOf(Btn b) { return b == B_L1 ? 0 : b == B_L2 ? 1 : b == B_R1 ? 2 : 3; }
 bool isShoulder(Btn b) { return b == B_L1 || b == B_L2 || b == B_R1 || b == B_R2; }
 bool isDir(Btn b) { return b <= B_RIGHT; }
 
-// Returns true if this direction press is an "encoder" action that should auto-repeat.
+// Returns true if the action may auto-repeat while the direction is held.
 bool direction(Btn b, bool repeat, float accel) {
+    if (menu.open) {
+        menu.button(host, b);
+        return true;
+    }
     bool vertical = b == B_UP || b == B_DOWN;
     int sign = (b == B_UP || b == B_RIGHT) ? 1 : -1;
     AudioLock lk;
@@ -71,11 +80,13 @@ bool direction(Btn b, bool repeat, float accel) {
         int idx = col * 2 + (vertical ? 0 : 1);
         bool lock = held[B_B] && (ui.page == PG_SND || ui.page == PG_ENV);
         engine.edit(ui.track, ui.page, idx, sign, accel, lock);
+        ui.dirty = true;
         return true;
     }
     if (held[B_SELECT]) {
-        float d = vertical ? 1.f : 0.1f;
-        engine.bpm = std::max(40.f, std::min(240.f, engine.bpm + sign * d));
+        selectUsed = true;
+        engine.bpm = std::max(40.f, std::min(240.f, engine.bpm + float(sign) * (vertical ? 1.f : 0.1f)));
+        ui.dirty = true;
         return true;
     }
     if (held[B_X]) {
@@ -88,42 +99,77 @@ bool direction(Btn b, bool repeat, float accel) {
     return false;
 }
 
+void quickSave() {
+    if (lib.song.empty()) {
+        menu.show(host);
+        toast("NO SONG OPEN: CHOOSE A PROJECT AND + NEW SONG");
+        return;
+    }
+    bool ok;
+    { AudioLock lk; ok = engine.save(lib.songPath(lib.project, lib.song).c_str()); }
+    persist();
+    if (ok) ui.dirty = false;
+    toast(ok ? "SAVED " + lib.song : "SAVE FAILED");
+}
+
 void press(Btn b) {
     if (held[b]) return;
     held[b] = true;
     downAt[b] = lastRep[b] = SDL_GetTicks();
-    if (isShoulder(b)) { shoulders.push_back(colOf(b)); return; }
-    if (isDir(b)) { direction(b, false, 1.f); return; }
-    AudioLock lk;
+    if (b != B_SELECT && held[B_SELECT]) selectUsed = true;
+    if (isShoulder(b)) {
+        shoulders.push_back(colOf(b));
+        return;
+    }
+    if (isDir(b)) {
+        direction(b, false, 1.f);
+        return;
+    }
+    if (menu.open) {
+        menu.button(host, b);
+        return;
+    }
     switch (b) {
+        case B_SELECT: selectUsed = false; break;
+        case B_MENU: menu.show(host); break;
         case B_A:
             if (held[B_SELECT]) {
+                AudioLock lk;
                 bool soloed = true;
                 for (int i = 0; i < NTRACKS; i++) soloed &= (i == ui.track) != engine.t[i].mute;
                 for (int i = 0; i < NTRACKS; i++) engine.t[i].mute = soloed ? false : i != ui.track;
-                toast(soloed ? "SOLO OFF" : "SOLO");
-            } else {
-                engine.t[ui.track].mute = !engine.t[ui.track].mute;
+                toast(soloed ? "SOLO OFF" : "SOLO TRACK " + std::to_string(ui.track + 1));
+                ui.dirty = true;
             }
             break;
         case B_B:
-            if (held[B_SELECT]) { engine.clearLocks(ui.track); toast("LOCKS CLEARED"); }
+            if (held[B_SELECT]) {
+                AudioLock lk;
+                engine.clearLocks(ui.track);
+                toast("LOCKS CLEARED");
+                ui.dirty = true;
+            }
             break;
-        case B_X: engine.glitch = true; break;
-        case B_Y:
+        case B_X:
+            if (held[B_SELECT]) {
+                ui.viz = (ui.viz + 1) % VIZ_COUNT;
+                toast(std::string("VIEW: ") + vizName(ui.viz));
+            } else {
+                AudioLock lk;
+                engine.glitch = true;
+            }
+            break;
+        case B_Y: {
+            AudioLock lk;
             engine.impulse(ui.track, held[B_SELECT]);
             toast(held[B_SELECT] ? "REWILD" : "IMPULSE");
+            ui.dirty = true;
             break;
+        }
         case B_START:
-            if (held[B_SELECT]) {
-                toast(engine.save(projectPath) ? "SAVED" : "SAVE FAILED");
-#ifdef __EMSCRIPTEN__
-                webPersist(projectPath);
-#endif
-            }
-            else engine.setPlaying(!engine.playing);
+            if (held[B_SELECT]) quickSave();
+            else { AudioLock lk; engine.setPlaying(!engine.playing); }
             break;
-        case B_MENU: toast("HOLD TO QUIT"); break;
         default: break;
     }
 }
@@ -137,23 +183,33 @@ void release(Btn b) {
             if (shoulders[i] == c) { shoulders.erase(shoulders.begin() + long(i)); break; }
     }
     if (b == B_X) { AudioLock lk; engine.glitch = false; }
+    if (b == B_SELECT && !selectUsed && !menu.open) {  // a plain tap on SELECT mutes
+        AudioLock lk;
+        engine.t[ui.track].mute = !engine.t[ui.track].mute;
+        ui.dirty = true;
+    }
 }
 
 void repeats() {
     Uint32 now = SDL_GetTicks();
-#ifndef __EMSCRIPTEN__
-    if (held[B_MENU] && now - downAt[B_MENU] > 900) quit = true;  // quit only when held
-#endif
     for (int b = B_UP; b <= B_RIGHT; b++) {
         if (!held[b]) continue;
         Uint32 age = now - downAt[b];
         if (age < 260) continue;
-        Uint32 every = age > 1200 ? 25 : 50;
+        Uint32 every = menu.open ? 90 : (age > 1200 ? 25 : 50);
         if (now - lastRep[b] >= every) {
             lastRep[b] = now;
             direction(Btn(b), true, age > 1200 ? 3.f : 1.f);
         }
     }
+}
+
+void pollPower() {
+    int secs, pct;
+    SDL_PowerState st = SDL_GetPowerInfo(&secs, &pct);
+    ui.hasBattery = (st == SDL_POWERSTATE_ON_BATTERY || st == SDL_POWERSTATE_CHARGING || st == SDL_POWERSTATE_CHARGED) && pct >= 0;
+    ui.charging = st == SDL_POWERSTATE_CHARGING;
+    ui.batteryPct = ui.hasBattery ? pct : 100;
 }
 
 int keyToBtn(SDL_Keycode k) {
@@ -172,7 +228,7 @@ int keyToBtn(SDL_Keycode k) {
         case SDLK_r: return B_R2;
         case SDLK_RETURN: case SDLK_SPACE: return B_START;
         case SDLK_BACKSPACE: case SDLK_RSHIFT: return B_SELECT;
-        case SDLK_ESCAPE: return B_MENU;
+        case SDLK_ESCAPE: case SDLK_TAB: return B_MENU;
     }
     return -1;
 }
@@ -234,7 +290,24 @@ void handle(const SDL_Event& ev) {
 void syncUi() {
     ui.activeCol = shoulders.empty() ? -1 : shoulders.back();
     ui.lockHeld = held[B_B] && !held[B_SELECT];
-    ui.selectHeld = held[B_SELECT];
+    ui.selectHeld = held[B_SELECT] && selectUsed;
+}
+
+void frame() {
+    SDL_Event ev;
+    while (SDL_PollEvent(&ev)) handle(ev);
+    repeats();
+    syncUi();
+    Uint32 now = SDL_GetTicks();
+    if (now - lastPower > 5000) { lastPower = now; pollPower(); }
+#ifdef __EMSCRIPTEN__
+    const Uint32 autosaveEvery = 10000;
+#else
+    const Uint32 autosaveEvery = 30000;
+#endif
+    if (now - lastAutosave > autosaveEvery) { lastAutosave = now; saveWork(); }
+    uiDraw(gRen, engine, ui, menu, lib);
+    SDL_RenderPresent(gRen);
 }
 
 int renderWav(const char* path, double seconds) {
@@ -245,7 +318,9 @@ int renderWav(const char* path, double seconds) {
     for (int i = 0; i < frames; i += 512) engine.process(buf.data() + size_t(i) * 2, std::min(512, frames - i));
     double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     std::vector<int16_t> pcm(buf.size());
-    double sum = 0; float peak = 0; int bad = 0;
+    double sum = 0;
+    float peak = 0;
+    int bad = 0;
     for (size_t i = 0; i < buf.size(); i++) {
         float x = buf[i];
         if (!std::isfinite(x)) { bad++; x = 0; }
@@ -268,23 +343,44 @@ int renderWav(const char* path, double seconds) {
     return 0;
 }
 
-SDL_Renderer* gRen = nullptr;
-
-
-void frame() {
-    SDL_Event ev;
-    while (SDL_PollEvent(&ev)) handle(ev);
-    repeats();
-    syncUi();
-    uiDraw(gRen, engine, ui);
-    SDL_RenderPresent(gRen);
-#ifdef __EMSCRIPTEN__
-    if (SDL_GetTicks() - lastAutosave > 10000) {
-        lastAutosave = SDL_GetTicks();
-        { AudioLock lk; engine.save(projectPath); }
-        webPersist(projectPath);
+int screenshot(int argc, char** argv) {
+    SDL_Init(SDL_INIT_VIDEO);
+    SDL_Surface* s = SDL_CreateRGBSurfaceWithFormat(0, SCREEN_W, SCREEN_H, 32, SDL_PIXELFORMAT_ARGB8888);
+    SDL_Renderer* r = SDL_CreateSoftwareRenderer(s);
+    uiInit(r);
+    engine.setPlaying(true);
+    std::vector<float> buf(1024);
+    for (int i = 0; i < int(8 * SR / 512); i++) engine.process(buf.data(), 512);
+    ui.track = 2;
+    int page = argc >= 4 ? atoi(argv[3]) : PG_SND;
+    ui.viz = argc >= 5 ? atoi(argv[4]) % VIZ_COUNT : VIZ_SCOPE;
+    ui.activeCol = 0;
+    ui.hasBattery = true;
+    ui.batteryPct = 72;
+    Library demo;
+    demo.project = "DUB TECHNO";
+    demo.song = "NACHTFAHRT";
+    if (page >= 8) {
+        menu.open = true;
+        menu.level = 0;
+        menu.items = {"AMBIENT", "DUB TECHNO", "GLITCH SKETCHES", "+ NEW PROJECT", "QUIT SINUSBOX"};
+        menu.entries = 3;
+        menu.cursor = 1;
+        if (page == 9) {
+            menu.mode = Menu::NAME;
+            menu.nameAct = Menu::NEW_SONG;
+            menu.project = "DUB TECHNO";
+            menu.name = "NACHT";
+            menu.grid = 21;
+        }
+    } else {
+        ui.page = page;
     }
-#endif
+    uiDraw(r, engine, ui, menu, demo);
+    SDL_RenderPresent(r);
+    SDL_SaveBMP(s, argv[2]);
+    SDL_Quit();
+    return 0;
 }
 
 }  // namespace
@@ -298,49 +394,40 @@ int main(int argc, char** argv) {
             for (int i = 0; i < NTRACKS; i++) engine.t[i].mute = i != atoi(argv[4]) - 1;
         return renderWav(argv[2], atof(argv[3]));
     }
+    if (argc >= 3 && !strcmp(argv[1], "--screenshot")) return screenshot(argc, argv);
 
-    bool shot = argc >= 3 && !strcmp(argv[1], "--screenshot");
-    if (!shot && argc >= 2) projectPath = argv[1];
+    lib.init(argc >= 2 ? argv[1] : defaultDataDir());
+    if (engine.load(lib.workPath().c_str())) printf("restored %s\n", lib.workPath().c_str());
+
+    host.engine = &engine;
+    host.lib = &lib;
+    host.lock = lockAudio;
+    host.unlock = unlockAudio;
+    host.toast = toast;
+    host.changed = [] { ui.dirty = false; };
+    host.persist = persist;
+    host.quit = [] { quit = true; };
 #ifdef __EMSCRIPTEN__
-    webRestore(projectPath);
+    host.canQuit = false;
 #endif
-    if (!shot && engine.load(projectPath)) printf("loaded %s\n", projectPath);
-
-    if (shot) {
-        SDL_Init(SDL_INIT_VIDEO);
-        SDL_Surface* s = SDL_CreateRGBSurfaceWithFormat(0, SCREEN_W, SCREEN_H, 32, SDL_PIXELFORMAT_ARGB8888);
-        SDL_Renderer* r = SDL_CreateSoftwareRenderer(s);
-        uiInit(r);
-        engine.setPlaying(true);
-        std::vector<float> buf(1024);
-        for (int i = 0; i < int(8 * SR / 512); i++) engine.process(buf.data(), 512);
-        ui.track = 2;
-        ui.page = argc >= 4 ? atoi(argv[3]) : PG_SND;
-        ui.activeCol = 0;
-        uiDraw(r, engine, ui);
-        SDL_RenderPresent(r);
-        SDL_SaveBMP(s, argv[2]);
-        SDL_Quit();
-        return 0;
-    }
 
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMECONTROLLER | SDL_INIT_JOYSTICK) != 0) {
         fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
         return 1;
     }
     SDL_DisplayMode dm;
-    bool fullscreen = getenv("GROOVEBOX_FULLSCREEN") ||
+    bool fullscreen = getenv("SINUSBOX_FULLSCREEN") ||
                       (SDL_GetCurrentDisplayMode(0, &dm) == 0 && dm.w <= 800 && dm.h <= 600);
     int scale = fullscreen ? 1 : 2;
-    SDL_Window* win = SDL_CreateWindow("groovebox", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+    SDL_Window* win = SDL_CreateWindow("Sinusbox", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
                                        SCREEN_W * scale, SCREEN_H * scale,
                                        fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : SDL_WINDOW_RESIZABLE);
-    SDL_Renderer* ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
-    gRen = ren;
-    if (!ren) ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_SOFTWARE);
-    SDL_RenderSetLogicalSize(ren, SCREEN_W, SCREEN_H);
+    gRen = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
+    if (!gRen) gRen = SDL_CreateRenderer(win, -1, SDL_RENDERER_SOFTWARE);
+    SDL_RenderSetLogicalSize(gRen, SCREEN_W, SCREEN_H);
     SDL_ShowCursor(fullscreen ? SDL_DISABLE : SDL_ENABLE);
-    uiInit(ren);
+    uiInit(gRen);
+    pollPower();
 
     SDL_AudioSpec want{}, have{};
     want.freq = 48000;
@@ -355,17 +442,17 @@ int main(int argc, char** argv) {
     audioDev = SDL_OpenAudioDevice(nullptr, 0, &want, &have, 0);
     if (!audioDev) fprintf(stderr, "audio: %s\n", SDL_GetError());
     else SDL_PauseAudioDevice(audioDev, 0);
+    lastAutosave = SDL_GetTicks();
 
 #ifdef __EMSCRIPTEN__
-    (void)win;
     emscripten_set_main_loop(frame, 0, 1);
 #else
     while (!quit) {
         frame();
         if (!(SDL_GetWindowFlags(win) & SDL_WINDOW_SHOWN)) SDL_Delay(16);
     }
+    saveWork();
     if (audioDev) SDL_CloseAudioDevice(audioDev);
-    engine.save(projectPath);
     SDL_Quit();
 #endif
     return 0;

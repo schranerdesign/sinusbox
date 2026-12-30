@@ -58,6 +58,25 @@ struct Track {
     float muteGain = 1.f;
     float meter = 0.f;
     Rng rng;
+
+    // visualisation: raw output ring and a slow peak history (read by the UI)
+    static constexpr int SCOPE_N = 1024, HIST_N = 256, HIST_EVERY = 600;
+    float scope[SCOPE_N] = {};
+    int scopeW = 0;
+    float hist[HIST_N] = {};
+    int histW = 0, histCount = 0;
+    float histAcc = 0.f;
+    void tap(float x) {
+        scope[scopeW] = x;
+        scopeW = (scopeW + 1) & (SCOPE_N - 1);
+        histAcc = std::max(histAcc, std::fabs(x));
+        if (++histCount >= HIST_EVERY) {
+            hist[histW] = histAcc;
+            histW = (histW + 1) % HIST_N;
+            histAcc = 0.f;
+            histCount = 0;
+        }
+    }
 };
 
 struct Engine {

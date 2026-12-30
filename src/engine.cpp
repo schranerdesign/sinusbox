@@ -458,6 +458,7 @@ void Engine::renderTrack(Track& tr, float* dry, float* dsend, float* rsend, int 
     v.env.set(atkSec(e[8 + V_ATK]), decSec(e[8 + V_DEC]), e[8 + V_SUS], decSec(e[8 + V_REL]));
     if (v.env.st == ADSR::IDLE && v.env.v == 0.f) {  // silent voice: skip the work
         tr.meter *= 0.9f;
+        for (int s = 0; s < n; s++) tr.tap(0.f);
         return;
     }
 
@@ -551,6 +552,7 @@ void Engine::renderTrack(Track& tr, float* dry, float* dsend, float* rsend, int 
         }
         tr.muteGain += (muteTarget - tr.muteGain) * 0.002f;
         x *= amp * gain * tr.muteGain;
+        tr.tap(x);
         dry[s] += x;
         dsend[s] += x * e[S_DLY];
         rsend[s] += x * e[S_REV];
