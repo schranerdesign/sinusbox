@@ -16,7 +16,6 @@ struct UIState {
     int activeCol = -1;     // shoulder column held, by screen position: 0=L1 1=L2 2=R2 3=R1
     bool lockHeld = false;  // B held: edits become p-locks
     bool selectHeld = false;
-    bool bgScope = true;    // the mix drawn large behind everything
     bool stepMode = false;  // editing single steps of the selected track
     int stepCursor = 0;
     bool dirty = false;     // changed since the song was loaded or saved

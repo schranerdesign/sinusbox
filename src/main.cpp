@@ -203,10 +203,7 @@ void press(Btn b) {
             }
             break;
         case B_X:
-            if (held[B_SELECT]) {
-                ui.bgScope = !ui.bgScope;
-                toast(ui.bgScope ? "SCOPE ON" : "SCOPE OFF");
-            } else {
+            if (!held[B_SELECT]) {
                 AudioLock lk;
                 engine.glitch = true;
             }

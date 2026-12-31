@@ -15,8 +15,16 @@ what they do in that engine:
 | ACID     | 303-style: saw into an 18 dB resonant filter with its own decay envelope | CUTOFF RESO ENVMOD DECAY DIST ACCENT (GATE on the envelope page becomes SLIDE) |
 | KICK     | sine with pitch sweep, click, drive | TONE RESO PUNCH SWEEP DRIVE CRUSH |
 | BASSKICK | tuned kick with a long tonal tail, follows the song's key | TONE CLICK PUNCH SWEEP DRIVE TAIL |
+| SNARE    | two drum-head tones with a pitch drop, plus noise wires | TONE RESO SNAPPY BODY DRIVE CRUSH |
+| CLAP     | three noise bursts and a short room | TONE RESO SPREAD ROOM DRIVE CRUSH |
+| HIHAT    | six squares at the classic analog ratios plus noise | TONE RESO METAL OPEN DRIVE CRUSH |
 | METAL    | six detuned squares plus noise, high-pass | CUTOFF RESO NOISE SPREAD DRIVE CRUSH |
+| RIM      | two short high tones and a click | TONE RESO CLICK WOOD DRIVE CRUSH |
+| TOM      | falling sine with some skin noise | TONE RESO SKIN BEND DRIVE CRUSH |
 | PERC     | tuned body with pitch sweep plus noise burst | CUTOFF RESO NOISE SWEEP DRIVE CRUSH |
+| COWBELL  | two detuned squares, band-passed | TONE RESO DETUNE CLANG DRIVE CRUSH |
+| SHAKER   | grainy noise with a swelling start | TONE RESO GRAIN SWISH DRIVE CRUSH |
+| ZAP      | a sine thrown down from very high | TONE RESO DEPTH SPEED DRIVE CRUSH |
 | VA       | sine/saw/pulse morph, sub, filter envelope | CUTOFF RESO WAVE F.ENV DRIVE CHORD |
 | FM       | two-operator FM | CUTOFF RESO INDEX RATIO DRIVE CHORD |
 | WTABLE   | 8-frame morphing wavetable | CUTOFF RESO WAVE W.ENV DRIVE CHORD |
@@ -24,7 +32,8 @@ what they do in that engine:
 | CHIP     | pulse with duty, 4-bit steps, fast arpeggio | CUTOFF RESO DUTY ARP DRIVE CHORD |
 
 Every track has two LFOs, an arpeggiator and its own delay and reverb send.
-An acid track shows a smiley.
+An acid track shows a smiley. The ENVELOPE page draws the amplitude envelope as a curve.
+A muted track shows an M block, a struck-through name and greyed steps.
 
 ## Arpeggiator
 
@@ -75,7 +84,6 @@ to freeze a track.
 | hold X (+ D-pad for length) | S | glitch beat-repeat: up 1/16, right 1/32, left 1/8, down 1/4 |
 | Y | A | impulse: new register and small random moves |
 | SELECT + Y | Backspace + A | rewild: throw the track much further |
-| SELECT + X | Backspace + S | background scope on/off |
 | SELECT + A | Backspace + X | solo track |
 | SELECT + B | Backspace + Z | clear the track's locks |
 | SELECT + up/down | Backspace + up/down | tempo +-1 |

@@ -16,7 +16,11 @@ constexpr float NO_LOCK = -1.f;
 constexpr int BLOCK = 32;    // control-rate block in samples
 
 enum EngineType {
-    E_BASSLINE, E_ACID, E_KICK, E_BASSKICK, E_METAL, E_PERC, E_VA, E_FM, E_WAVE, E_PLUCK, E_CHIP, E_COUNT
+    E_BASSLINE, E_ACID,                                                                // bass
+    E_KICK, E_BASSKICK, E_SNARE, E_CLAP, E_HIHAT, E_METAL, E_RIM, E_TOM, E_PERC,       // drums
+    E_COWBELL, E_SHAKER, E_ZAP,
+    E_VA, E_FM, E_WAVE, E_PLUCK, E_CHIP,                                               // melodic
+    E_COUNT
 };
 enum SeqMode { M_EUCL, M_TURING, M_LOGIC, M_CHAOS, M_CART, M_COUNT };
 enum Page { PG_ENGINE, PG_SEQ, PG_ENV, PG_LFO, PG_ARP, PG_FX, PG_MASTER, PG_COUNT };
@@ -30,7 +34,7 @@ enum { F_DTIME, F_DFDBK, F_DTONE, F_RSIZE, F_RDAMP, F_CRUSH, F_SWING, F_SCALE, F
 // eff[] / lock index of the two sends
 enum { LK_DLY = 16, LK_REV = 17 };
 
-inline bool isDrum(int type) { return type == E_KICK || type == E_BASSKICK || type == E_METAL || type == E_PERC; }
+inline bool isDrum(int type) { return type >= E_KICK && type <= E_ZAP; }
 inline bool hasChord(int type) { return type >= E_VA; }
 inline bool followsRoot(int type) { return !isDrum(type) || type == E_BASSKICK; }
 
@@ -73,6 +77,7 @@ struct Voice {
     float hold = 0.f;
     int holdCount = 0;
     int gateLeft = 0;
+    int age = 0;  // samples since the note started
     int arpIdx = 0, arpCount = 0;  // CHIP's built-in fast arpeggio
 };
 
@@ -171,6 +176,8 @@ const char* paramLabel(const TrackParams& p, int page, int idx);
 std::string paramText(const Engine& e, int sc, const TrackParams& p, int page, int idx, float v);
 float paramValue(const Engine& e, int sc, int track, int page, int idx);
 int lockIndex(int page, int idx);  // -1: not lockable
+// The amplitude envelope in seconds: attack, decay, sustain level, release, gate (how long a note is held)
+void envSeconds(const Engine& e, const TrackParams& p, const float* env, float out[5]);
 const char* engineName(int type);
 const char* modeName(int mode);
 const char* scaleName(const Engine& e, int sc);

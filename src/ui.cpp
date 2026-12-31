@@ -82,57 +82,6 @@ void drawHeader(SDL_Renderer* r, const Engine& e, const UIState& ui, const Libra
     rect(r, 12, 32, 616, 1, FAINT);
 }
 
-// --- background: the whole mix, drawn large, thick and slow behind everything
-
-void drawBgScope(SDL_Renderer* r, const Engine& e) {
-    constexpr int W = 1536, BINS = 56;
-    static float prev[BINS + 1] = {};
-    static float gain = 1.f;
-    const int mask = SCOPE_N - 1;
-    int w = e.scopeW;
-    // start on a rising zero crossing so the shape stands still
-    int start = (w - W - 1) & mask;
-    for (int k = 0; k < 480; k++) {
-        int i = (w - W - k) & mask;
-        if (e.scope[(i - 1) & mask] <= 0.f && e.scope[i] > 0.f) { start = i; break; }
-    }
-    float cur[BINS + 1], peak = 0.f;
-    for (int b = 0; b <= BINS; b++) {
-        int a0 = b * W / BINS, a1 = std::min(W, a0 + W / BINS + 2);
-        float sum = 0.f;
-        for (int a = a0; a < a1; a++) sum += e.scope[(start + a) & mask];
-        cur[b] = sum / float(a1 - a0);
-        peak = std::max(peak, std::fabs(cur[b]));
-    }
-    float target = peak > 0.01f ? std::min(8.f, 0.85f / peak) : gain;
-    gain += (target - gain) * 0.08f;
-    for (int b = 0; b <= BINS; b++) prev[b] = prev[b] * 0.55f + cur[b] * gain * 0.45f;
-
-    // smooth curve through the bins (Catmull-Rom), one point per pixel
-    static SDL_Point pts[SCREEN_W];
-    for (int x = 0; x < SCREEN_W; x++) {
-        float fb = float(x) * float(BINS) / float(SCREEN_W);
-        int b = int(fb);
-        float t = fb - float(b);
-        float p0 = prev[std::max(0, b - 1)], p1 = prev[b], p2 = prev[std::min(BINS, b + 1)], p3 = prev[std::min(BINS, b + 2)];
-        float v = 0.5f * (2.f * p1 + (-p0 + p2) * t + (2.f * p0 - 5.f * p1 + 4.f * p2 - p3) * t * t +
-                          (-p0 + 3.f * p1 - 3.f * p2 + p3) * t * t * t);
-        pts[x] = {x, 250 - int(v * 170.f)};
-    }
-    SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
-    static SDL_Point off[SCREEN_W];
-    for (int d = 7; d >= 0; d--) {  // wide and faint outside, brighter in the middle
-        Uint8 a = Uint8(d <= 1 ? 105 : 66 - d * 7);
-        SDL_SetRenderDrawColor(r, 255, 138, 28, a);
-        for (int sgn = -1; sgn <= 1; sgn += 2) {
-            for (int x = 0; x < SCREEN_W; x++) off[x] = {pts[x].x, pts[x].y + sgn * d};
-            SDL_RenderDrawLines(r, off, SCREEN_W);
-            if (d == 0) break;
-        }
-    }
-    SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_NONE);
-}
-
 // the raver smiley for acid tracks
 void smiley(SDL_Renderer* r, int x, int y) {
     static const char* px[13] = {
@@ -163,8 +112,15 @@ void drawTracks(SDL_Renderer* r, const Engine& e, const UIState& ui) {
         if (sel) rect(r, 12, y + 3, 3, CELL_H, ui.stepMode ? YEL : HI);
         char b[32];
         snprintf(b, sizeof b, "%d %s", i + 1, engineName(type));
-        text(r, 22, y + 4, b, p.mute ? DIM : (sel ? HI : MID));
-        if (type == E_ACID) smiley(r, 107, y + 6 - (t.meter > 0.04f && liveView ? 1 : 0));
+        if (p.mute) {  // muted: number becomes a solid M block, the name is struck through
+            rect(r, 20, y + 3, 11, CELL_H, sel ? FG : MID);
+            text(r, 22, y + 4, "M", BG);
+            int x2 = text(r, 38, y + 4, engineName(type), DIM);
+            rect(r, 36, y + 12, x2 - 34, 2, sel ? FG : MID);
+        } else {
+            text(r, 22, y + 4, b, sel ? HI : MID);
+        }
+        if (type == E_ACID && !p.mute) smiley(r, 107, y + 6 - (t.meter > 0.04f && liveView ? 1 : 0));
         else if (p.env[V_EVO] > 0.02f) text(r, 108, y + 4, "~", sel ? FG : DIM);
 
         int len = seqLen(p), m = seqMode(p), dens = ival(p.seq[Q_DENS], 33);
@@ -183,13 +139,14 @@ void drawTracks(SDL_Renderer* r, const Engine& e, const UIState& ui) {
                                  : (liveView && t.histGate[s]);
             bool cur = e.playing && liveView && s == t.cur;
             bool locked = p.stepLocked(s);
-            Col on = p.mute ? DIM : (sel ? FG : MID);
+            Col on = p.mute ? FAINT : (sel ? FG : MID);
             if (g) {
                 float pitch = liveView ? t.histPitch[s] : 0.5f;
                 int h = 6 + int(pitch * float(CELL_H - 6));
-                rect(r, x, cy + CELL_H - h, CELL_IW, h, cur ? HI : on);
+                rect(r, x, cy + CELL_H - h, CELL_IW, h, cur && !p.mute ? HI : on);
             }
-            frame(r, x, cy, CELL_IW, CELL_H, cur ? HI : (g ? on : FAINT));
+            frame(r, x, cy, CELL_IW, CELL_H, cur && !p.mute ? HI : (g ? on : FAINT));
+            if (p.mute) rect(r, x, cy + CELL_H / 2, CELL_IW, 1, DIM);  // a line through the muted row
             if (locked) {
                 frame(r, x, cy, CELL_IW, CELL_H, YEL);
                 rect(r, x, cy, CELL_IW, 3, YEL);
@@ -203,6 +160,51 @@ void drawTracks(SDL_Renderer* r, const Engine& e, const UIState& ui) {
             for (int pg = 0; pg < pages; pg++) rect(r, 624, y + 6 + pg * 7, 3, 5, pg == page ? FG : FAINT);
     }
     rect(r, 12, TR_Y0 + NTRACKS * TR_ROWH + 2, 616, 1, FAINT);
+}
+
+// the amplitude envelope as a curve: attack, decay to sustain while the note is held, release
+void drawEnvelope(SDL_Renderer* r, const Engine& e, const UIState& ui, const TrackParams& p, const float* env) {
+    const int x0 = 12, w = 616, y0 = 400, h = 46;
+    float t[5];
+    envSeconds(e, p, env, t);
+    float atk = 1.6f * t[0];                  // time the attack needs to reach the top
+    float hold = std::max(t[4], atk + 0.02f);  // note held: attack, then decay towards sustain
+    float rel = 5.f * t[3];
+    // each phase gets a width by the square root of its length, so short and long both stay readable
+    float wa = std::sqrt(atk), wh = std::sqrt(hold - atk), wr = std::sqrt(rel), sum = wa + wh + wr;
+    int pa = int(float(w) * wa / sum), ph = int(float(w) * wh / sum);
+    float relFrom = 0.f;
+    {   // level at the moment the note is let go
+        float tt = hold - atk;
+        relFrom = t[2] + (1.f - t[2]) * std::exp(-tt / std::max(t[1], 0.0005f));
+    }
+    rect(r, x0, y0 + h, w, 1, FAINT);
+    int prevY = y0 + h;
+    for (int x = 0; x < w; x++) {
+        float v;
+        if (x < pa) {
+            float tt = atk * float(x) / float(std::max(1, pa));
+            v = std::min(1.f, 1.25f * (1.f - std::exp(-tt / std::max(t[0], 0.0005f))));
+        } else if (x < pa + ph) {
+            float tt = (hold - atk) * float(x - pa) / float(std::max(1, ph));
+            v = t[2] + (1.f - t[2]) * std::exp(-tt / std::max(t[1], 0.0005f));
+        } else {
+            float tt = rel * float(x - pa - ph) / float(std::max(1, w - pa - ph));
+            v = relFrom * std::exp(-tt / std::max(t[3], 0.0005f));
+        }
+        int y = y0 + h - int(v * float(h));
+        rect(r, x0 + x, y + 2, 1, y0 + h - y - 2, FAINT);  // filled below the line
+        int top = std::min(y, prevY), bot = std::max(y, prevY);
+        rect(r, x0 + x, top, 1, bot - top + 2, FG);       // the line, 2 px, joined
+        prevY = y;
+    }
+    // where the note is let go
+    for (int yy = y0; yy < y0 + h; yy += 4) rect(r, x0 + pa + ph, yy, 1, 2, DIM);
+    // the voice right now
+    if (ui.editScene == e.live) {
+        float lv = e.t[ui.track].v.env.v;
+        if (lv > 0.001f) rect(r, x0 + w + 2, y0 + h - int(std::min(1.f, lv) * float(h)) - 1, 6, 3, HI);
+    }
 }
 
 void drawParams(SDL_Renderer* r, const Engine& e, const UIState& ui) {
@@ -265,6 +267,14 @@ void drawParams(SDL_Renderer* r, const Engine& e, const UIState& ui) {
                 if (std::fabs(ev - shown) > 0.01f) rect(r, cx + int(float(bw) * ev) - 1, by - 3, 2, 8, HI);
             }
         }
+    }
+    if (ui.page == PG_ENV) {  // curve of what is shown: base values, or this step's locks in step edit
+        float env[8];
+        for (int k = 0; k < 8; k++) {
+            float l = p.lock[lockStep][8 + k];
+            env[k] = (ui.stepMode || ui.lockHeld) && l >= 0.f ? l : p.env[k];
+        }
+        drawEnvelope(r, e, ui, p, env);
     }
 }
 
@@ -357,7 +367,8 @@ void uiInit(SDL_Renderer* r) {
     for (int g = 0; g < 95; g++)
         for (int y = 0; y < FONT_H; y++)
             for (int x = 0; x < FONT_W; x++)
-                px[y * pitch + g * FONT_W + x] = (FONT_DATA[g][y] & (0x80 >> x)) ? 0xFFFFFFFFu : 0x00FFFFFFu;
+                // CRT look: every second pixel row of a glyph glows at half strength
+                px[y * pitch + g * FONT_W + x] = (FONT_DATA[g][y] & (0x80 >> x)) ? (y % 2 ? 0x75FFFFFFu : 0xFFFFFFFFu) : 0x00FFFFFFu;
     fontTex = SDL_CreateTextureFromSurface(r, s);
     SDL_SetTextureBlendMode(fontTex, SDL_BLENDMODE_BLEND);
     SDL_FreeSurface(s);
@@ -366,7 +377,6 @@ void uiInit(SDL_Renderer* r) {
 void uiDraw(SDL_Renderer* r, const Engine& e, const UIState& ui, const Menu& menu, const Library& lib) {
     color(r, BG);
     SDL_RenderClear(r);
-    if (ui.bgScope && !menu.open) drawBgScope(r, e);
     drawHeader(r, e, ui, lib);
     if (menu.open) {
         drawMenu(r, menu, lib, ui);
@@ -376,7 +386,7 @@ void uiDraw(SDL_Renderer* r, const Engine& e, const UIState& ui, const Menu& men
     drawParams(r, e, ui);
     std::string hint;
     if (ui.stepMode) hint = "STEP EDIT  <> STEP  ^v PAGE  SHOULDER+DPAD LOCK  B CLEAR STEP  A DONE";
-    else if (ui.selectHeld) hint = "SEL+ ^v TEMPO  <> SCENE  A SOLO/LAUNCH  B CLR  X SCOPE  Y WILD  L1 COPY";
+    else if (ui.selectHeld) hint = "SEL+ ^v TEMPO  <> SCENE  A SOLO/LAUNCH  B CLR LOCKS  Y WILD  L1 COPY";
     else if (ui.lockHeld) hint = "LOCK: TURN A PARAMETER TO LOCK IT ON THE PLAYING STEPS";
     else if (e.glitch) hint = "GLITCH: DPAD SETS LENGTH  ^ 1/16  > 1/32  < 1/8  v 1/4";
     else if (ui.editScene != e.live) hint = "EDITING THE OTHER SCENE  SELECT+A LAUNCHES IT AT THE NEXT BAR";
