@@ -10,6 +10,8 @@
 #endif
 
 #include <chrono>
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <vector>
@@ -370,6 +372,67 @@ void syncUi() {
     ui.selectHeld = held[B_SELECT] && selectUsed;
 }
 
+// Sharp scaling for any screen: the UI is drawn at 640x480 into `canvas`. On a screen that is
+// a whole multiple of that it is shown with hard pixels. Otherwise it is first blown up by the
+// next whole factor (hard pixels) and then smoothly brought to the screen size, which keeps
+// the pixel font even on e.g. 1024x768 or 720x720. The picture keeps its 4:3 shape.
+struct Presenter {
+    SDL_Texture *canvas = nullptr, *big = nullptr;
+    int bigK = 0, outW = 0, outH = 0;
+    bool ok = false;
+    const char* snap = nullptr;  // when set, the next finished frame is saved there as BMP
+    void init(SDL_Renderer* r) {
+        SDL_RendererInfo info;
+        if (SDL_GetRendererInfo(r, &info) != 0 || !(info.flags & SDL_RENDERER_TARGETTEXTURE)) return;
+        SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");
+        canvas = SDL_CreateTexture(r, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_TARGET, SCREEN_W, SCREEN_H);
+        ok = canvas != nullptr;
+    }
+    void begin(SDL_Renderer* r) {
+        if (ok) SDL_SetRenderTarget(r, canvas);
+    }
+    void end(SDL_Renderer* r) {
+        if (!ok) { SDL_RenderPresent(r); return; }
+        SDL_SetRenderTarget(r, nullptr);
+        int w, h;
+        SDL_GetRendererOutputSize(r, &w, &h);
+        float sc = std::min(float(w) / SCREEN_W, float(h) / SCREEN_H);
+        SDL_Rect dst{0, 0, int(SCREEN_W * sc + 0.5f), int(SCREEN_H * sc + 0.5f)};
+        dst.x = (w - dst.w) / 2;
+        dst.y = (h - dst.h) / 2;
+        SDL_SetRenderDrawColor(r, 0, 0, 0, 255);
+        SDL_RenderClear(r);
+        int k = int(std::ceil(sc - 0.001f));
+        if (k <= 1 || std::fabs(sc - float(k)) < 0.001f) {
+            SDL_RenderCopy(r, canvas, nullptr, &dst);  // whole factor (or smaller than 1): hard pixels
+        } else {
+            if (k != bigK) {
+                if (big) SDL_DestroyTexture(big);
+                SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "linear");
+                big = SDL_CreateTexture(r, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_TARGET, SCREEN_W * k, SCREEN_H * k);
+                SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");
+                bigK = k;
+            }
+            if (big) {
+                SDL_SetRenderTarget(r, big);
+                SDL_RenderCopy(r, canvas, nullptr, nullptr);
+                SDL_SetRenderTarget(r, nullptr);
+                SDL_RenderCopy(r, big, nullptr, &dst);
+            } else {
+                SDL_RenderCopy(r, canvas, nullptr, &dst);
+            }
+        }
+        if (snap) {
+            SDL_Surface* sf = SDL_CreateRGBSurfaceWithFormat(0, w, h, 32, SDL_PIXELFORMAT_ARGB8888);
+            SDL_RenderReadPixels(r, nullptr, SDL_PIXELFORMAT_ARGB8888, sf->pixels, sf->pitch);
+            SDL_SaveBMP(sf, snap);
+            SDL_FreeSurface(sf);
+            snap = nullptr;
+        }
+        SDL_RenderPresent(r);
+    }
+} presenter;
+
 void frame() {
     SDL_Event ev;
     while (SDL_PollEvent(&ev)) handle(ev);
@@ -383,8 +446,9 @@ void frame() {
     const Uint32 autosaveEvery = 30000;
 #endif
     if (now - lastAutosave > autosaveEvery) { lastAutosave = now; saveWork(); }
+    presenter.begin(gRen);
     uiDraw(gRen, engine, ui, menu, lib);
-    SDL_RenderPresent(gRen);
+    presenter.end(gRen);
 }
 
 int renderWav(const char* path, double seconds) {
@@ -505,12 +569,14 @@ int main(int argc, char** argv) {
     bool fullscreen = getenv("SINUSBOX_FULLSCREEN") ||
                       (SDL_GetCurrentDisplayMode(0, &dm) == 0 && dm.w <= 800 && dm.h <= 600);
     int scale = fullscreen ? 1 : 2;
-    SDL_Window* win = SDL_CreateWindow("Sinusbox", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-                                       SCREEN_W * scale, SCREEN_H * scale,
+    int winW = SCREEN_W * scale, winH = SCREEN_H * scale;
+    if (const char* sz = getenv("SINUSBOX_SIZE")) sscanf(sz, "%dx%d", &winW, &winH);  // test aid, e.g. 1024x768
+    SDL_Window* win = SDL_CreateWindow("Sinusbox", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, winW, winH,
                                        fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : SDL_WINDOW_RESIZABLE);
     gRen = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC);
     if (!gRen) gRen = SDL_CreateRenderer(win, -1, SDL_RENDERER_SOFTWARE);
-    SDL_RenderSetLogicalSize(gRen, SCREEN_W, SCREEN_H);
+    if (!getenv("SINUSBOX_PLAIN")) presenter.init(gRen);  // SINUSBOX_PLAIN: draw straight to the screen
+    if (!presenter.ok) SDL_RenderSetLogicalSize(gRen, SCREEN_W, SCREEN_H);
     SDL_ShowCursor(fullscreen ? SDL_DISABLE : SDL_ENABLE);
     uiInit(gRen);
     pollPower();
@@ -528,6 +594,12 @@ int main(int argc, char** argv) {
     audioDev = SDL_OpenAudioDevice(nullptr, 0, &want, &have, 0);
     if (!audioDev) fprintf(stderr, "audio: %s\n", SDL_GetError());
     else SDL_PauseAudioDevice(audioDev, 0);
+    if (const char* f = getenv("SINUSBOX_SNAP")) {  // test aid: draw a few frames, save the screen as BMP, quit
+        for (int i = 0; i < 30; i++) frame();
+        presenter.snap = f;
+        frame();
+        return 0;
+    }
     lastAutosave = SDL_GetTicks();
 
 #ifdef __EMSCRIPTEN__

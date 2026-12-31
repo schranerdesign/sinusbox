@@ -7,3 +7,4 @@ groovebox.proj
 build-arm64/
 dist/
 dist-web/
+release/

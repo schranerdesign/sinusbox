@@ -1,0 +1,13 @@
+<?xml version="1.0"?>
+<gameList>
+  <game>
+    <path>./Sinusbox.sh</path>
+    <name>Sinusbox</name>
+    <desc>A self-evolving groovebox: eight tracks with generative sequencers, 23 sound engines from dub bass and acid to dreamy space pads, scenes, parameter locks, glitch and scatter. Made by Marlon.</desc>
+    <developer>schranerdesign</developer>
+    <genre>Music</genre>
+    <image>./sinusbox/screenshot.png</image>
+    <thumbnail>./sinusbox/cover.png</thumbnail>
+    <marquee>./sinusbox/marquee.png</marquee>
+  </game>
+</gameList>

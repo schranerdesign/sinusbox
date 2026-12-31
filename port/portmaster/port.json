@@ -1,0 +1,23 @@
+{
+  "version": 3,
+  "name": "sinusbox.zip",
+  "items": ["Sinusbox.sh", "sinusbox"],
+  "items_opt": [],
+  "attr": {
+    "title": "Sinusbox",
+    "porter": ["schranerdesign"],
+    "desc": "A self-evolving groovebox: eight tracks with generative sequencers, 23 sound engines from dub bass and acid to dreamy space pads, scenes, parameter locks, glitch and scatter.",
+    "desc_md": null,
+    "inst": "Ready to run. Your songs are kept in ports/sinusbox/data.",
+    "inst_md": null,
+    "genres": ["other"],
+    "image": {},
+    "rtr": true,
+    "exp": false,
+    "runtime": null,
+    "store": [],
+    "availability": "full",
+    "reqs": [],
+    "arch": ["aarch64"]
+  }
+}

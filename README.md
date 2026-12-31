@@ -22,6 +22,29 @@ entry if Knulli has not yet written one, then run Update Gamelists:
     <marquee>./images/sinusbox-marquee.png</marquee>
     <thumbnail>./images/sinusbox-cover.png</thumbnail>
 
+## Other handhelds (PortMaster)
+
+`Sinusbox-portmaster.zip` is for arm64 Linux handhelds with PortMaster: ArkOS, ROCKNIX,
+muOS, Knulli, CrossMix and other firmwares. Either put the zip into PortMaster's
+`autoinstall` folder and open PortMaster, or unpack it into the ports folder of your firmware.
+PortMaster supplies the button layout for each device.
+
+The screen is drawn at 640x480 and scaled sharply to any display, keeping its 4:3 shape:
+pixel-exact on 640x480 and 1280x960, with borders on 720x480 and 720x720, and evenly sharp on
+1024x768. The binary needs only glibc 2.27 and SDL2, so old and new firmwares both run it.
+
+| Device | Screen | Status |
+|--------|--------|--------|
+| Anbernic RG35XX Plus (Knulli) | 640x480 | tested |
+| RG35XX H / SP / 2024, RG40XX H / V, RG28XX, RG353 / RG503 series | 640x480 | should run, untested |
+| RG34XX series | 720x480 | should run, untested (borders left and right) |
+| RG CubeXX | 720x720 | should run, untested (borders top and bottom) |
+| TrimUI Brick | 1024x768 | should run, untested |
+
+Not covered: Anbernic's Android devices and the original 32-bit RG35XX (2023).
+On a device that runs it, MENU opens the library (where QUIT SINUSBOX is).
+Reports of what works and what does not are welcome as GitHub issues.
+
 ## Tracks and engines
 
 Eight tracks; each one picks its synthesis on the ENGINE page. The macros are named after
@@ -142,9 +165,10 @@ PC (SDL2 needed):
     cmake -S . -B build && cmake --build build
     ./build/sinusbox
 
-Device (podman or docker, with qemu binfmt for arm64):
+Handhelds (podman or docker, with qemu binfmt for arm64; builds in Debian buster for an old glibc):
 
     tools/build-device.sh
+    tools/package.sh        # release/Sinusbox-knulli.zip and release/Sinusbox-portmaster.zip
 
 Browser (Emscripten in a container, output in `dist-web/`):
 
