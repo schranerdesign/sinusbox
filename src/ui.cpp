@@ -15,6 +15,7 @@ const Col FG = {182, 140, 255};    // text and marks
 const Col MID = {124, 92, 190};
 const Col DIM = {72, 54, 112};
 const Col FAINT = {30, 23, 46};
+const Col YEL = {255, 206, 48};     // complementary accent: p-locks, the acid smiley
 
 SDL_Texture* fontTex = nullptr;
 
@@ -81,128 +82,151 @@ void drawHeader(SDL_Renderer* r, const Engine& e, const UIState& ui, const Libra
     rect(r, 12, 32, 616, 1, FAINT);
 }
 
-// --- per-track sound visualisation, drawn into a w*h box at (x,y)
+// --- background: the whole mix, drawn large, thick and slow behind everything
 
-float scopeGain(const Track& t) {
-    float m = 0.f;
-    for (float v : t.scope) m = std::max(m, std::fabs(v));
-    return m > 0.002f ? 0.9f / m : 0.f;
+void drawBgScope(SDL_Renderer* r, const Engine& e) {
+    constexpr int W = 1536, BINS = 56;
+    static float prev[BINS + 1] = {};
+    static float gain = 1.f;
+    const int mask = SCOPE_N - 1;
+    int w = e.scopeW;
+    // start on a rising zero crossing so the shape stands still
+    int start = (w - W - 1) & mask;
+    for (int k = 0; k < 480; k++) {
+        int i = (w - W - k) & mask;
+        if (e.scope[(i - 1) & mask] <= 0.f && e.scope[i] > 0.f) { start = i; break; }
+    }
+    float cur[BINS + 1], peak = 0.f;
+    for (int b = 0; b <= BINS; b++) {
+        int a0 = b * W / BINS, a1 = std::min(W, a0 + W / BINS + 2);
+        float sum = 0.f;
+        for (int a = a0; a < a1; a++) sum += e.scope[(start + a) & mask];
+        cur[b] = sum / float(a1 - a0);
+        peak = std::max(peak, std::fabs(cur[b]));
+    }
+    float target = peak > 0.01f ? std::min(8.f, 0.85f / peak) : gain;
+    gain += (target - gain) * 0.08f;
+    for (int b = 0; b <= BINS; b++) prev[b] = prev[b] * 0.55f + cur[b] * gain * 0.45f;
+
+    // smooth curve through the bins (Catmull-Rom), one point per pixel
+    static SDL_Point pts[SCREEN_W];
+    for (int x = 0; x < SCREEN_W; x++) {
+        float fb = float(x) * float(BINS) / float(SCREEN_W);
+        int b = int(fb);
+        float t = fb - float(b);
+        float p0 = prev[std::max(0, b - 1)], p1 = prev[b], p2 = prev[std::min(BINS, b + 1)], p3 = prev[std::min(BINS, b + 2)];
+        float v = 0.5f * (2.f * p1 + (-p0 + p2) * t + (2.f * p0 - 5.f * p1 + 4.f * p2 - p3) * t * t +
+                          (-p0 + 3.f * p1 - 3.f * p2 + p3) * t * t * t);
+        pts[x] = {x, 250 - int(v * 170.f)};
+    }
+    SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+    static SDL_Point off[SCREEN_W];
+    for (int d = 7; d >= 0; d--) {  // wide and faint outside, brighter in the middle
+        Uint8 a = Uint8(d <= 1 ? 105 : 66 - d * 7);
+        SDL_SetRenderDrawColor(r, 255, 138, 28, a);
+        for (int sgn = -1; sgn <= 1; sgn += 2) {
+            for (int x = 0; x < SCREEN_W; x++) off[x] = {pts[x].x, pts[x].y + sgn * d};
+            SDL_RenderDrawLines(r, off, SCREEN_W);
+            if (d == 0) break;
+        }
+    }
+    SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_NONE);
 }
 
-void vizScope(SDL_Renderer* r, const Track& t, int type, int x, int y, int w, int h, Col c) {
-    static const int stepFor[E_COUNT] = {6, 2, 3, 5, 3, 4, 4, 3};
-    int step = stepFor[type];
-    int N = Track::SCOPE_N, span = w * step;
-    float g = scopeGain(t);
-    // trigger on a rising zero crossing so the shape stands still
-    int start = (t.scopeW - span - 1 + N) & (N - 1);
-    for (int k = 0; k < N - span - 2; k++) {
-        int i = (t.scopeW - span - 2 - k + 2 * N) & (N - 1);
-        if (t.scope[i] <= 0.f && t.scope[(i + 1) & (N - 1)] > 0.f) { start = i; break; }
-    }
-    std::vector<SDL_Point> pts(static_cast<size_t>(w));
-    for (int px = 0; px < w; px++) {
-        float v = t.scope[(start + px * step) & (N - 1)] * g;
-        pts[size_t(px)] = {x + px, y + h / 2 - int(v * float(h / 2))};
-    }
-    color(r, c);
-    SDL_RenderDrawLines(r, pts.data(), w);
+// the raver smiley for acid tracks
+void smiley(SDL_Renderer* r, int x, int y) {
+    static const char* px[13] = {
+        "....YYYYYY....", "..YYYYYYYYYY..", ".YYYYYYYYYYYY.", ".YYYKYYYYKYYY.", "YYYYKYYYYKYYYY",
+        "YYYYKYYYYKYYYY", "YYYYYYYYYYYYYY", "YYKYYYYYYYYKYY", "YYYKYYYYYYKYYY", ".YYYKYYYYKYYY.",
+        ".YYYYKKKKYYYY.", "..YYYYYYYYYY..", "....YYYYYY...."};
+    for (int j = 0; j < 13; j++)
+        for (int i = 0; i < 14; i++) {
+            char c = px[j][i];
+            if (c == 'Y') rect(r, x + i, y + j, 1, 1, YEL);
+            else if (c == 'K') rect(r, x + i, y + j, 1, 1, BG);
+        }
 }
 
-// Phase portrait: x(t) against x(t - d). Timbre becomes a slowly turning shape.
-void vizOrbit(SDL_Renderer* r, const Track& t, int type, int x, int y, int w, int h, Col c) {
-    const int N = Track::SCOPE_N, d = type == E_KICK || type == E_VA ? 40 : 9, n = 360;
-    float g = scopeGain(t);
-    int cx = x + w / 2, cy = y + h / 2, rad = h / 2;
-    std::vector<SDL_Point> pts(n);
-    for (int k = 0; k < n; k++) {
-        int i = (t.scopeW - 1 - k + N) & (N - 1);
-        float a = t.scope[i] * g, b = t.scope[(i - d + N) & (N - 1)] * g;
-        pts[size_t(k)] = {cx + int(a * float(rad) * 1.6f), cy - int(b * float(rad))};
-    }
-    color(r, c);
-    SDL_RenderDrawLines(r, pts.data(), n);
-}
+// --- tracks: 8 rows, 16 large steps each
 
-// Mirrored loudness history (about 3 s), newest on the right.
-void vizTrail(SDL_Renderer* r, const Track& t, int x, int y, int w, int h, Col c) {
-    float m = 0.f;
-    for (float v : t.hist) m = std::max(m, v);
-    float g = m > 0.002f ? 1.f / m : 0.f;
-    int bars = w / 2;
-    for (int k = 0; k < bars; k++) {
-        float v = t.hist[(t.histW - 1 - k + 2 * Track::HIST_N) % Track::HIST_N] * g;
-        int hh = std::max(1, int(v * float(h / 2)));
-        rect(r, x + w - 2 - k * 2, y + h / 2 - hh, 1, hh * 2, c);
-    }
-}
+const int TR_Y0 = 38, TR_ROWH = 25, CELL_X0 = 128, CELL_W = 30, CELL_IW = 26, CELL_H = 19;
+int cellX(int c) { return CELL_X0 + c * CELL_W + (c / 4) * 4; }
 
 void drawTracks(SDL_Renderer* r, const Engine& e, const UIState& ui) {
-    const int y0 = 40, rowH = 39, cx = 150, cw = 10, vx = 482, vw = 144;
+    bool liveView = ui.editScene == e.live;
     for (int i = 0; i < NTRACKS; i++) {
         const Track& t = e.t[i];
         const TrackParams& p = e.scene[ui.editScene].tp[i];
-        bool liveView = ui.editScene == e.live;
-        int y = y0 + i * rowH;
+        int type = engineType(p);
+        int y = TR_Y0 + i * TR_ROWH;
         bool sel = i == ui.track;
-        if (sel) rect(r, 12, y + 2, 3, rowH - 6, HI);
+        if (sel) rect(r, 12, y + 3, 3, CELL_H, ui.stepMode ? YEL : HI);
         char b[32];
-        snprintf(b, sizeof b, "%d %s", i + 1, trackName(i));
-        int nx = text(r, 24, y + 3, b, p.mute ? DIM : (sel ? HI : MID));
-        if (p.env[V_EVO] > 0.02f) text(r, nx + 4, y + 3, "~", sel ? FG : DIM);
-        std::string sub = p.mute ? "MUTE" : std::string(engineName(engineType(p))) + " " + modeName(seqMode(p));
-        text(r, 24, y + 20, clip(sub, 14), DIM);
+        snprintf(b, sizeof b, "%d %s", i + 1, engineName(type));
+        text(r, 22, y + 4, b, p.mute ? DIM : (sel ? HI : MID));
+        if (type == E_ACID) smiley(r, 107, y + 6 - (t.meter > 0.04f && liveView ? 1 : 0));
+        else if (p.env[V_EVO] > 0.02f) text(r, 108, y + 4, "~", sel ? FG : DIM);
 
         int len = seqLen(p), m = seqMode(p), dens = ival(p.seq[Q_DENS], 33);
-        for (int s = 0; s < len; s++) {
-            int x = cx + s * cw;
-            bool g = m == M_EUCL ? euclid(s, len, std::min(dens, len), ival(p.seq[Q_ROT], 32) % len)
-                                 : (liveView ? t.histGate[s] : false);
-            bool cur = e.playing && liveView && s == t.cur;
-            bool locked = false;
-            for (float l : p.lock[s]) if (l >= 0.f) { locked = true; break; }
-            const int base = y + 31;
-            if (g) {
-                int h = 4 + int(t.histPitch[s] * 16.f);
-                rect(r, x, base - h, cw - 3, h, cur ? HI : (p.mute ? DIM : (sel ? FG : MID)));
-            } else {
-                rect(r, x, base - 2, cw - 3, 2, cur ? HI : FAINT);
+        int pages = (len + 15) / 16;
+        int page = 0;
+        if (ui.stepMode && sel) page = ui.stepCursor / 16;
+        else if (e.playing && liveView) page = t.cur / 16;
+        page = std::min(page, pages - 1);
+        for (int c = 0; c < 16; c++) {
+            int s = page * 16 + c, x = cellX(c), cy = y + 3;
+            if (s >= len) {
+                rect(r, x + CELL_IW / 2 - 1, cy + CELL_H / 2 - 1, 2, 2, FAINT);
+                continue;
             }
-            if (locked) rect(r, x + 2, base + 3, cw - 7, 2, sel ? HI : MID);
+            bool g = m == M_EUCL ? euclid(s, len, std::min(dens, len), ival(p.seq[Q_ROT], 32) % len)
+                                 : (liveView && t.histGate[s]);
+            bool cur = e.playing && liveView && s == t.cur;
+            bool locked = p.stepLocked(s);
+            Col on = p.mute ? DIM : (sel ? FG : MID);
+            if (g) {
+                float pitch = liveView ? t.histPitch[s] : 0.5f;
+                int h = 6 + int(pitch * float(CELL_H - 6));
+                rect(r, x, cy + CELL_H - h, CELL_IW, h, cur ? HI : on);
+            }
+            frame(r, x, cy, CELL_IW, CELL_H, cur ? HI : (g ? on : FAINT));
+            if (locked) {
+                frame(r, x, cy, CELL_IW, CELL_H, YEL);
+                rect(r, x, cy, CELL_IW, 3, YEL);
+            }
+            if (ui.stepMode && sel && s == ui.stepCursor) {
+                frame(r, x - 2, cy - 2, CELL_IW + 4, CELL_H + 4, HI);
+                frame(r, x - 3, cy - 3, CELL_IW + 6, CELL_H + 6, HI);
+            }
         }
-        // sound picture (always what is playing)
-        int type = engineType(e.live_(i));
-        Col vc = e.live_(i).mute ? DIM : (sel ? FG : MID);
-        rect(r, vx, y + 2, vw, 1, FAINT);
-        rect(r, vx, y + 35, vw, 1, FAINT);
-        switch (ui.viz) {
-            case VIZ_SCOPE: vizScope(r, t, type, vx, y + 4, vw, 30, vc); break;
-            case VIZ_ORBIT: vizOrbit(r, t, type, vx, y + 4, vw, 30, vc); break;
-            default: vizTrail(r, t, vx, y + 4, vw, 30, vc); break;
-        }
+        if (pages > 1)
+            for (int pg = 0; pg < pages; pg++) rect(r, 624, y + 6 + pg * 7, 3, 5, pg == page ? FG : FAINT);
     }
-    rect(r, 12, y0 + NTRACKS * rowH + 1, 616, 1, FAINT);
+    rect(r, 12, TR_Y0 + NTRACKS * TR_ROWH + 2, 616, 1, FAINT);
 }
 
 void drawParams(SDL_Renderer* r, const Engine& e, const UIState& ui) {
     const Track& t = e.t[ui.track];
     const TrackParams& p = e.scene[ui.editScene].tp[ui.track];
     bool liveView = ui.editScene == e.live;
-    static const char* pages[PG_COUNT] = {"ENGINE", "SEQUENCE", "ENVELOPE", "LFO", "EFFECTS", "MASTER"};
-    int y = 282, x = 12;
+    static const char* pages[PG_COUNT] = {"ENGINE", "SEQUENCE", "ENVELOPE", "LFO", "ARP", "EFFECTS", "MASTER"};
+    int y = 246, x = 12;
     for (int pg = 0; pg < PG_COUNT; pg++) {
         bool on = pg == ui.page;
         int x2 = text(r, x, y, pages[pg], on ? HI : DIM);
         if (on) rect(r, x, y + 18, x2 - x, 2, FG);
-        x = x2 + 22;
+        x = x2 + 16;
     }
     char b[32];
-    if (ui.page == PG_MASTER) snprintf(b, sizeof b, "GLOBAL");
-    else snprintf(b, sizeof b, "%d %s", ui.track + 1, trackName(ui.track));
-    textRight(r, 628, y, b, MID);
+    if (ui.stepMode) snprintf(b, sizeof b, "STEP %d/%d", ui.stepCursor + 1, seqLen(p));
+    else if (ui.page == PG_MASTER) snprintf(b, sizeof b, "GLOBAL");
+    else snprintf(b, sizeof b, "%d %s", ui.track + 1, engineName(engineType(p)));
+    textRight(r, 628, y, b, ui.stepMode ? YEL : MID);
 
-    static const char* colName[4] = {"L1", "L2", "R1", "R2"};
-    const int cw = 154, top = 316;
+    // screen columns, left to right; the right pair matches where R2 and R1 sit on the device
+    static const char* colName[4] = {"L1", "L2", "R2", "R1"};
+    const int cw = 154, top = 274;
+    int lockStep = ui.stepMode ? ui.stepCursor : t.cur;
     for (int c = 0; c < 4; c++) {
         int cx = 12 + c * cw + (c >= 2 ? 8 : 0);
         bool act = ui.activeCol == c;
@@ -211,30 +235,32 @@ void drawParams(SDL_Renderer* r, const Engine& e, const UIState& ui) {
             int idx = c * 2 + a;
             const char* label = paramLabel(p, ui.page, idx);
             if (!*label) continue;
-            int py = top + 24 + a * 52;
+            int py = top + 22 + a * 54;
             float base = paramValue(e, ui.editScene, ui.track, ui.page, idx);
             int li = lockIndex(ui.page, idx);
-            float lockv = li >= 0 ? p.lock[t.cur][li] : NO_LOCK;
+            float lockv = li >= 0 ? p.lock[lockStep][li] : NO_LOCK;
             float shown = lockv >= 0.f ? lockv : base;
+            bool dimmed = ui.stepMode && li < 0;  // in step edit only lockable values change per step
             text(r, cx, py, a == 0 ? "^v" : "<>", act ? MID : FAINT);
-            text(r, cx + 24, py, label, act ? HI : MID);
+            text(r, cx + 24, py, label, dimmed ? DIM : (act ? HI : MID));
             textRight(r, cx + cw - 16, py + 18, paramText(e, ui.editScene, p, ui.page, idx, shown),
-                      lockv >= 0.f ? HI : (act ? FG : MID));
+                      lockv >= 0.f ? YEL : (dimmed ? DIM : (act ? FG : MID)));
             int bw = cw - 16, by = py + 40;
             rect(r, cx, by, bw, 2, FAINT);
             int steps = paramSteps(p, ui.page, idx);
-            if (steps > 0 && steps <= 12) {
+            Col bar = lockv >= 0.f ? YEL : (act ? HI : MID);
+            if (steps > 0 && steps <= 16) {
                 int seg = bw / steps;
                 for (int k = 0; k < steps; k++)
-                    rect(r, cx + k * seg, by, seg - 2, 2, k == ival(shown, steps) ? (act ? HI : FG) : FAINT);
+                    rect(r, cx + k * seg, by, std::max(1, seg - 2), 2, k == ival(shown, steps) ? bar : FAINT);
             } else if (ui.page == PG_LFO && idx % 4 == 1) {  // bipolar depth: grow from the middle
                 int mid = cx + bw / 2, w = int(float(bw) * (shown - 0.5f));
-                rect(r, w >= 0 ? mid : mid + w, by, std::max(1, std::abs(w)), 2, act ? HI : MID);
+                rect(r, w >= 0 ? mid : mid + w, by, std::max(1, std::abs(w)), 2, bar);
                 rect(r, mid, by - 2, 1, 6, DIM);
             } else {
-                rect(r, cx, by, int(float(bw) * shown), 2, act ? HI : MID);
+                rect(r, cx, by, int(float(bw) * shown), 2, bar);
             }
-            if (li >= 0 && liveView) {  // effective value: LFOs and evolution
+            if (li >= 0 && liveView && !ui.stepMode) {  // effective value: LFOs and evolution
                 float ev = t.eff[li];
                 if (std::fabs(ev - shown) > 0.01f) rect(r, cx + int(float(bw) * ev) - 1, by - 3, 2, 8, HI);
             }
@@ -324,11 +350,6 @@ void drawMenu(SDL_Renderer* r, const Menu& m, const Library& lib, const UIState&
 
 }  // namespace
 
-const char* vizName(int v) {
-    static const char* n[VIZ_COUNT] = {"SCOPE", "ORBIT", "TRAIL"};
-    return n[v];
-}
-
 void uiInit(SDL_Renderer* r) {
     SDL_Surface* s = SDL_CreateRGBSurfaceWithFormat(0, 95 * FONT_W, FONT_H, 32, SDL_PIXELFORMAT_ARGB8888);
     Uint32* px = static_cast<Uint32*>(s->pixels);
@@ -345,6 +366,7 @@ void uiInit(SDL_Renderer* r) {
 void uiDraw(SDL_Renderer* r, const Engine& e, const UIState& ui, const Menu& menu, const Library& lib) {
     color(r, BG);
     SDL_RenderClear(r);
+    if (ui.bgScope && !menu.open) drawBgScope(r, e);
     drawHeader(r, e, ui, lib);
     if (menu.open) {
         drawMenu(r, menu, lib, ui);
@@ -353,10 +375,11 @@ void uiDraw(SDL_Renderer* r, const Engine& e, const UIState& ui, const Menu& men
     drawTracks(r, e, ui);
     drawParams(r, e, ui);
     std::string hint;
-    if (ui.selectHeld) hint = "SELECT+ ^v TEMPO <> SCENE  A SOLO  B CLR  X VIEW  Y WILD  L1 COPY  START SAVE";
+    if (ui.stepMode) hint = "STEP EDIT  <> STEP  ^v PAGE  SHOULDER+DPAD LOCK  B CLEAR STEP  A DONE";
+    else if (ui.selectHeld) hint = "SEL+ ^v TEMPO  <> SCENE  A SOLO/LAUNCH  B CLR  X SCOPE  Y WILD  L1 COPY";
     else if (ui.lockHeld) hint = "LOCK: TURN A PARAMETER TO LOCK IT ON THE PLAYING STEPS";
     else if (e.glitch) hint = "GLITCH: DPAD SETS LENGTH  ^ 1/16  > 1/32  < 1/8  v 1/4";
-    else if (ui.editScene != e.live) hint = "EDITING THE OTHER SCENE  A LAUNCH IT AT THE NEXT BAR";
-    else hint = "SHOULDER+DPAD EDIT  B LOCK  X GLITCH  Y IMPULSE  SELECT MUTE  MENU SONGS";
+    else if (ui.editScene != e.live) hint = "EDITING THE OTHER SCENE  SELECT+A LAUNCHES IT AT THE NEXT BAR";
+    else hint = "SHOULDER+DPAD EDIT  A STEPS  B LOCK  X GLITCH  Y IMPULSE  SELECT MUTE";
     footer(r, ui, hint);
 }

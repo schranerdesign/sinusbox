@@ -1,4 +1,4 @@
-// Sinusbox engine: scenes, tracks, generative sequencers, voices, effects.
+// Sinusbox engine: scenes, tracks, generative sequencers, arpeggiators, voices, effects.
 // All user parameters are stored normalized 0..1; discrete ones snap to a grid.
 #pragma once
 #include <cstdint>
@@ -6,37 +6,47 @@
 
 #include "dsp.h"
 
-constexpr int NTRACKS = 6;
+constexpr int NTRACKS = 8;
 constexpr int NSTEPS = 32;   // longest sequence; also the p-lock memory per track
 constexpr int NLOCK = 18;    // lockable: 8 ENGINE (TYPE excluded) + 8 ENVELOPE + 2 sends
 constexpr int NSUB = 4;      // voices per track (chords)
 constexpr int KS_N = 2048;   // plucked-string delay line
+constexpr int SCOPE_N = 2048;
 constexpr float NO_LOCK = -1.f;
 constexpr int BLOCK = 32;    // control-rate block in samples
 
-enum EngineType { E_KICK, E_METAL, E_PERC, E_VA, E_FM, E_WAVE, E_PLUCK, E_CHIP, E_COUNT };
+enum EngineType {
+    E_BASSLINE, E_ACID, E_KICK, E_BASSKICK, E_METAL, E_PERC, E_VA, E_FM, E_WAVE, E_PLUCK, E_CHIP, E_COUNT
+};
 enum SeqMode { M_EUCL, M_TURING, M_LOGIC, M_CHAOS, M_CART, M_COUNT };
-enum Page { PG_ENGINE, PG_SEQ, PG_ENV, PG_LFO, PG_FX, PG_MASTER, PG_COUNT };
-// ENGINE page, in encoder order: L1 ^v <>, L2 ^v <>, R1 ^v <>, R2 ^v <>
+enum Page { PG_ENGINE, PG_SEQ, PG_ENV, PG_LFO, PG_ARP, PG_FX, PG_MASTER, PG_COUNT };
+// ENGINE page, in encoder order: L1 ^v <>, L2 ^v <>, R2 ^v <>, R1 ^v <>
 enum { S_TYPE, S_TUNE, S_CUTOFF, S_RESO, S_TIMBRE, S_CHAR, S_DRIVE, S_AUX };
 enum { Q_MODE, Q_LEN, Q_DENS, Q_ROT, Q_MUT, Q_RATCH, Q_RANGE, Q_RATE };
 enum { V_ATK, V_DEC, V_SUS, V_REL, V_GATE, V_VOL, V_EVO, V_SPEED };
 enum { L_RATE1, L_DEPTH1, L_DEST1, L_SHAPE1, L_RATE2, L_DEPTH2, L_DEST2, L_SHAPE2 };
+enum { A_MODE, A_RATE, A_CHORD, A_OCT, A_GATE, A_NOTES, A_SKIP, A_ACCENT };
 enum { F_DTIME, F_DFDBK, F_DTONE, F_RSIZE, F_RDAMP, F_CRUSH, F_SWING, F_SCALE, F_ROOT, F_LEVEL, F_COUNT };
 // eff[] / lock index of the two sends
 enum { LK_DLY = 16, LK_REV = 17 };
 
-inline bool isDrum(int type) { return type == E_KICK || type == E_METAL || type == E_PERC; }
+inline bool isDrum(int type) { return type == E_KICK || type == E_BASSKICK || type == E_METAL || type == E_PERC; }
+inline bool hasChord(int type) { return type >= E_VA; }
+inline bool followsRoot(int type) { return !isDrum(type) || type == E_BASSKICK; }
 
 // Everything a scene stores for one track.
 struct TrackParams {
-    float snd[8] = {}, seq[8] = {}, env[8] = {}, lfo[8] = {}, send[2] = {};
+    float snd[8] = {}, seq[8] = {}, env[8] = {}, lfo[8] = {}, arp[8] = {}, send[2] = {};
     float lock[NSTEPS][NLOCK];
     bool mute = false;
     TrackParams() { clearLocks(); }
     void clearLocks() {
         for (auto& row : lock)
             for (float& l : row) l = NO_LOCK;
+    }
+    bool stepLocked(int s) const {
+        for (float l : lock[s]) if (l >= 0.f) return true;
+        return false;
     }
 };
 
@@ -56,12 +66,14 @@ struct Voice {
     Osc subOsc, metal[6];
     SVF f;
     ADSR env;
-    float noteSemi = 0.f, vel = 1.f;
-    float penv = 0.f, clickEnv = 0.f;
+    float curSemi = 0.f, tgtSemi = 0.f, glide = 0.f;  // pitch, with portamento
+    float vel = 1.f;
+    bool accent = false;
+    float penv = 0.f, clickEnv = 0.f, fenv = 0.f, lp1 = 0.f;
     float hold = 0.f;
     int holdCount = 0;
     int gateLeft = 0;
-    int arpIdx = 0, arpCount = 0;
+    int arpIdx = 0, arpCount = 0;  // CHIP's built-in fast arpeggio
 };
 
 // Runtime state of one track (not saved per scene).
@@ -79,6 +91,10 @@ struct Track {
     int ratchLeft = 0;
     double ratchNext = 0.0, ratchInterval = 0.0;
     float ratchSemi = 0.f, ratchVel = 0.f;
+    // arpeggiator
+    int arpLeft = 0, arpStep = 0;
+    double arpNext = 0.0, arpInterval = 0.0;
+    float arpRel = 0.f, arpVel = 1.f;
 
     float evoCur[3] = {}, evoTgt[3] = {};
     float evoTimer = 0.f;
@@ -89,24 +105,6 @@ struct Track {
     float muteGain = 1.f;
     float meter = 0.f;
     Rng rng;
-
-    static constexpr int SCOPE_N = 1024, HIST_N = 256, HIST_EVERY = 600;
-    float scope[SCOPE_N] = {};
-    int scopeW = 0;
-    float hist[HIST_N] = {};
-    int histW = 0, histCount = 0;
-    float histAcc = 0.f;
-    void tap(float x) {
-        scope[scopeW] = x;
-        scopeW = (scopeW + 1) & (SCOPE_N - 1);
-        histAcc = std::max(histAcc, std::fabs(x));
-        if (++histCount >= HIST_EVERY) {
-            hist[histW] = histAcc;
-            histW = (histW + 1) % HIST_N;
-            histAcc = 0.f;
-            histCount = 0;
-        }
-    }
 };
 
 struct Engine {
@@ -121,13 +119,16 @@ struct Engine {
     bool glitch = false;
     float glitchDiv = 1.f;  // in 16th notes
     float masterMeter = 0.f;
+    float scope[SCOPE_N] = {};  // the mix, mono, for the background view
+    int scopeW = 0;
 
     void init();
     void defaults();
     void setPlaying(bool p);
     void process(float* out, int frames);  // interleaved stereo
 
-    void edit(int sc, int track, int page, int idx, int sign, float accel, bool lock);
+    // lockStep >= 0 writes a p-lock on that step instead of the base value
+    void edit(int sc, int track, int page, int idx, int sign, float accel, int lockStep);
     void impulse(int sc, int track, bool wild);
     void launch(int sc);
     void copyScene(int from, int to) { scene[to] = scene[from]; }
@@ -152,14 +153,16 @@ private:
     Rng rng;
 
     void stepTrack(int i, double when);
-    void trigger(int i, float semi, float vel);
+    void playNote(int i, float rel, float vel, int gateSamples);
+    void arpNote(int i);
+    void trigger(int i, float semi, float vel, int gateSamples);
     void computeEff(int i);
     void evolveSeq(int i);
     void renderTrack(int i, float* dry, float* dsend, float* rsend, int n);
     void master(const float* dry, const float* dsend, const float* rsend, float* out, int n);
 };
 
-// Parameter metadata for the UI. `sc` is the scene the value belongs to.
+// Parameter metadata for the UI.
 int seqMode(const TrackParams& p);
 int seqLen(const TrackParams& p);
 int engineType(const TrackParams& p);
@@ -168,7 +171,6 @@ const char* paramLabel(const TrackParams& p, int page, int idx);
 std::string paramText(const Engine& e, int sc, const TrackParams& p, int page, int idx, float v);
 float paramValue(const Engine& e, int sc, int track, int page, int idx);
 int lockIndex(int page, int idx);  // -1: not lockable
-const char* trackName(int track);
 const char* engineName(int type);
 const char* modeName(int mode);
 const char* scaleName(const Engine& e, int sc);

@@ -62,7 +62,8 @@ void saveWork() {
     persist();
 }
 
-int colOf(Btn b) { return b == B_L1 ? 0 : b == B_L2 ? 1 : b == B_R1 ? 2 : 3; }
+// screen column of a shoulder button: L1 L2 on the left, then R2 R1 (as they sit on the device)
+int colOf(Btn b) { return b == B_L1 ? 0 : b == B_L2 ? 1 : b == B_R2 ? 2 : 3; }
 bool isShoulder(Btn b) { return b == B_L1 || b == B_L2 || b == B_R1 || b == B_R2; }
 bool isDir(Btn b) { return b <= B_RIGHT; }
 
@@ -78,8 +79,12 @@ bool direction(Btn b, bool repeat, float accel) {
     if (!shoulders.empty()) {
         int col = shoulders.back();
         int idx = col * 2 + (vertical ? 0 : 1);
-        bool lock = held[B_B] && lockIndex(ui.page, idx) >= 0;
-        engine.edit(ui.editScene, ui.track, ui.page, idx, sign, accel, lock);
+        int lockStep = -1;
+        if (lockIndex(ui.page, idx) >= 0) {
+            if (ui.stepMode) lockStep = ui.stepCursor;
+            else if (held[B_B]) lockStep = engine.t[ui.track].cur;
+        }
+        engine.edit(ui.editScene, ui.track, ui.page, idx, sign, accel, lockStep);
         ui.dirty = true;
         return true;
     }
@@ -93,11 +98,21 @@ bool direction(Btn b, bool repeat, float accel) {
         if (repeat) return false;
         ui.editScene ^= 1;  // look at (and edit) the other scene; the live one keeps playing
         toast(std::string("EDIT SCENE ") + (ui.editScene ? "B" : "A") +
-              (ui.editScene == engine.live ? " (PLAYING)" : "  A: LAUNCH"));
+              (ui.editScene == engine.live ? " (PLAYING)" : "  SELECT+A: LAUNCH"));
         return false;
     }
     if (held[B_X]) {
         engine.glitchDiv = b == B_UP ? 1.f : b == B_RIGHT ? 0.5f : b == B_LEFT ? 2.f : 4.f;
+        return false;
+    }
+    if (ui.stepMode) {  // <> moves along the steps, ^v changes the page
+        if (!vertical) {
+            int len = seqLen(engine.scene[ui.editScene].tp[ui.track]);
+            ui.stepCursor = (ui.stepCursor + sign + len) % len;
+            return true;
+        }
+        if (repeat) return false;
+        ui.page = (ui.page - sign + PG_COUNT) % PG_COUNT;
         return false;
     }
     if (repeat) return false;
@@ -149,9 +164,15 @@ void press(Btn b) {
     }
     switch (b) {
         case B_SELECT: selectUsed = false; break;
-        case B_MENU: menu.show(host); break;
+        case B_MENU: ui.stepMode = false; menu.show(host); break;
         case B_A:
-            if (held[B_SELECT]) {
+            if (held[B_SELECT] && (ui.editScene != engine.live || engine.queued >= 0)) {
+                AudioLock lk;
+                engine.launch(ui.editScene);
+                toast(engine.queued >= 0 ? std::string("SCENE ") + (ui.editScene ? "B" : "A") + " AT NEXT BAR"
+                                         : std::string("SCENE ") + (ui.editScene ? "B" : "A"));
+                ui.dirty = true;
+            } else if (held[B_SELECT]) {
                 AudioLock lk;
                 TrackParams* tp = engine.scene[ui.editScene].tp;
                 bool soloed = true;
@@ -159,16 +180,22 @@ void press(Btn b) {
                 for (int i = 0; i < NTRACKS; i++) tp[i].mute = soloed ? false : i != ui.track;
                 toast(soloed ? "SOLO OFF" : "SOLO TRACK " + std::to_string(ui.track + 1));
                 ui.dirty = true;
-            } else if (ui.editScene != engine.live || engine.queued >= 0) {
-                AudioLock lk;
-                engine.launch(ui.editScene);
-                toast(engine.queued >= 0 ? std::string("SCENE ") + (ui.editScene ? "B" : "A") + " AT NEXT BAR"
-                                         : std::string("SCENE ") + (ui.editScene ? "B" : "A"));
-                ui.dirty = true;
+            } else {  // step edit for the selected track
+                ui.stepMode = !ui.stepMode;
+                if (ui.stepMode) {
+                    int len = seqLen(engine.scene[ui.editScene].tp[ui.track]);
+                    ui.stepCursor = ui.editScene == engine.live && engine.playing ? engine.t[ui.track].cur % len : 0;
+                    if (ui.page != PG_ENGINE && ui.page != PG_ENV && ui.page != PG_FX) ui.page = PG_ENGINE;
+                }
             }
             break;
         case B_B:
-            if (held[B_SELECT]) {
+            if (ui.stepMode && !held[B_SELECT]) {
+                AudioLock lk;
+                for (float& l : engine.scene[ui.editScene].tp[ui.track].lock[ui.stepCursor]) l = NO_LOCK;
+                toast("STEP " + std::to_string(ui.stepCursor + 1) + " CLEARED");
+                ui.dirty = true;
+            } else if (held[B_SELECT]) {
                 AudioLock lk;
                 engine.scene[ui.editScene].tp[ui.track].clearLocks();
                 toast("LOCKS CLEARED");
@@ -177,8 +204,8 @@ void press(Btn b) {
             break;
         case B_X:
             if (held[B_SELECT]) {
-                ui.viz = (ui.viz + 1) % VIZ_COUNT;
-                toast(std::string("VIEW: ") + vizName(ui.viz));
+                ui.bgScope = !ui.bgScope;
+                toast(ui.bgScope ? "SCOPE ON" : "SCOPE OFF");
             } else {
                 AudioLock lk;
                 engine.glitch = true;
@@ -250,8 +277,8 @@ int keyToBtn(SDL_Keycode k) {
         case SDLK_a: return B_Y;
         case SDLK_q: return B_L1;
         case SDLK_w: return B_L2;
-        case SDLK_e: return B_R1;
-        case SDLK_r: return B_R2;
+        case SDLK_e: return B_R2;  // Q W E R follow the screen columns: L1 L2 R2 R1
+        case SDLK_r: return B_R1;
         case SDLK_RETURN: case SDLK_SPACE: return B_START;
         case SDLK_BACKSPACE: case SDLK_RSHIFT: return B_SELECT;
         case SDLK_ESCAPE: case SDLK_TAB: return B_MENU;
@@ -376,11 +403,18 @@ int screenshot(int argc, char** argv) {
     uiInit(r);
     engine.setPlaying(true);
     std::vector<float> buf(1024);
+    if (argc >= 6 && (atoi(argv[5]) & 1)) engine.launch(1);
     for (int i = 0; i < int(8 * SR / 512); i++) engine.process(buf.data(), 512);
     ui.track = 2;
     int page = argc >= 4 ? atoi(argv[3]) : PG_ENGINE;
     if (argc >= 6) ui.editScene = atoi(argv[5]) & 1;
-    ui.viz = argc >= 5 ? atoi(argv[4]) % VIZ_COUNT : VIZ_SCOPE;
+    if (argc >= 5 && atoi(argv[4]) == 1) {  // step edit demo on the acid track, with two locked steps
+        ui.track = 7;
+        ui.stepMode = true;
+        ui.stepCursor = 5;
+        engine.scene[ui.editScene].tp[7].lock[5][S_CUTOFF] = 0.6f;
+        engine.scene[ui.editScene].tp[7].lock[10][S_RESO] = 0.9f;
+    }
     ui.activeCol = 0;
     ui.hasBattery = true;
     ui.batteryPct = 72;

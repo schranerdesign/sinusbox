@@ -6,29 +6,46 @@ sequencer, and you shape it with Elektron-style macro "encoders" on the shoulder
 
 ## Tracks and engines
 
-Six tracks, always in this order: 1 BASS, 2 KICK, 3 HAT, 4 PERC, 5 CHORD, 6 CHORD.
-Each track picks its synthesis on the ENGINE page:
+Eight tracks; each one picks its synthesis on the ENGINE page. The macros are named after
+what they do in that engine:
 
-| Engine | Character |
-|--------|-----------|
-| KICK   | sine with pitch sweep, click, drive |
-| METAL  | six detuned squares plus noise, high-pass |
-| PERC   | tuned body with pitch sweep plus noise burst, band-pass |
-| VA     | sine/saw/pulse morph, sub, resonant low-pass with envelope |
-| FM     | two-operator FM, ratio and index |
-| WTABLE | 8-frame morphing wavetable, envelope sweeps the position |
-| PLUCK  | Karplus-Strong string |
-| CHIP   | pulse with duty, 4-bit steps and fast arpeggio |
+| Engine   | Character | Macros |
+|----------|-----------|--------|
+| BASSLINE | round dub bass: sine, triangle, soft saw, sub | FILTER RESO SHAPE GLIDE WARMTH SUB |
+| ACID     | 303-style: saw into an 18 dB resonant filter with its own decay envelope | CUTOFF RESO ENVMOD DECAY DIST ACCENT (GATE on the envelope page becomes SLIDE) |
+| KICK     | sine with pitch sweep, click, drive | TONE RESO PUNCH SWEEP DRIVE CRUSH |
+| BASSKICK | tuned kick with a long tonal tail, follows the song's key | TONE CLICK PUNCH SWEEP DRIVE TAIL |
+| METAL    | six detuned squares plus noise, high-pass | CUTOFF RESO NOISE SPREAD DRIVE CRUSH |
+| PERC     | tuned body with pitch sweep plus noise burst | CUTOFF RESO NOISE SWEEP DRIVE CRUSH |
+| VA       | sine/saw/pulse morph, sub, filter envelope | CUTOFF RESO WAVE F.ENV DRIVE CHORD |
+| FM       | two-operator FM | CUTOFF RESO INDEX RATIO DRIVE CHORD |
+| WTABLE   | 8-frame morphing wavetable | CUTOFF RESO WAVE W.ENV DRIVE CHORD |
+| PLUCK    | Karplus-Strong string | CUTOFF RESO BRIGHT RING DRIVE CHORD |
+| CHIP     | pulse with duty, 4-bit steps, fast arpeggio | CUTOFF RESO DUTY ARP DRIVE CHORD |
 
-Melodic engines can play chords (MIN7, MIN9, MIN11, SUS4, MINOR, FIFTH); drum engines
-have a per-track crush instead. Every track has two LFOs (rate synced to the tempo,
-bipolar depth, a destination and six shapes) and its own delay and reverb send.
+Every track has two LFOs, an arpeggiator and its own delay and reverb send.
+An acid track shows a smiley.
+
+## Arpeggiator
+
+The ARP page takes each note the sequencer plays and spreads it over a chord. The chord is
+snapped to the song's scale, so it stays in key.
+
+- MODE: OFF, UP, DOWN, UP-DOWN, RANDOM, CONVERGE (outside in), PINKY (top note between every step), THUMB (bottom note between every step)
+- RATE, CHORD (TRIAD, 7TH, 9TH, SUS4, 6TH, 5TH, OCTAVE, CLUSTER), OCTAVES (1-4)
+- GATE (note length), NOTES (how many notes per trigger, or ENDLESS until the next one), SKIP (rests), ACCENT
+
+## Step edit
+
+A on a track opens step edit: left/right move along the steps, up/down change the page,
+shoulder + D-pad locks a value on that step (ENGINE, ENVELOPE and the sends), B clears the
+step, A closes it. Steps with a lock are marked yellow.
 
 ## Scenes
 
 A song holds two scenes, A and B, each with its own sounds, sequences, locks and effects.
 SELECT + left/right switches the scene you see and edit; the playing one keeps running.
-A launches the scene you are editing at the next bar. SELECT + L1 copies the playing scene
+SELECT + A launches the scene you are editing at the next bar. SELECT + L1 copies the playing scene
 into the one you are editing.
 
 ## Sequencer modes (one per track)
@@ -53,17 +70,18 @@ to freeze a track.
 | SELECT (tap) | Backspace | mute track |
 | D-pad up/down | arrows | select track |
 | D-pad left/right | arrows | select page (ENGINE, SEQUENCE, ENVELOPE, LFO, EFFECTS, MASTER) |
-| hold L1 / L2 / R1 / R2 + D-pad | Q / W / E / R + arrows | the 8 encoders: up/down turns the upper one, left/right the lower one |
+| hold L1 / L2 / R2 / R1 + D-pad | Q / W / E / R + arrows | the 8 encoders, in screen columns from the left: up/down turns the upper one, left/right the lower one |
 | hold B + encoder | Z | parameter lock on the steps that play while you turn |
 | hold X (+ D-pad for length) | S | glitch beat-repeat: up 1/16, right 1/32, left 1/8, down 1/4 |
 | Y | A | impulse: new register and small random moves |
 | SELECT + Y | Backspace + A | rewild: throw the track much further |
-| SELECT + X | Backspace + S | switch the sound view: scope, orbit, trail |
+| SELECT + X | Backspace + S | background scope on/off |
 | SELECT + A | Backspace + X | solo track |
 | SELECT + B | Backspace + Z | clear the track's locks |
 | SELECT + up/down | Backspace + up/down | tempo +-1 |
 | SELECT + left/right | Backspace + left/right | view and edit the other scene |
-| A (other scene) | X | launch it at the next bar |
+| SELECT + A (other scene) | Backspace + X | launch it at the next bar |
+| A | X | step edit on/off |
 | SELECT + L1 | Backspace + Q | copy the playing scene into the edited one |
 | SELECT + START | Backspace + Enter | save the open song |
 | MENU | Esc / Tab | projects and songs |
