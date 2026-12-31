@@ -2,6 +2,7 @@ build/
 *.wav
 *.bmp
 *.png
+!art/*.png
 groovebox.proj
 build-arm64/
 dist/

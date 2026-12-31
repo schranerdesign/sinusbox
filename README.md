@@ -1,8 +1,19 @@
 # Sinusbox
 
-A self-evolving groovebox for the Anbernic RG35XX Plus (Knulli). Hypnotic dub techno,
-glitch, modular and chip sounds. There is no step grid: every track has a generative
+![Sinusbox](art/marquee.png)
+
+A self-evolving groovebox for handhelds, made for the Anbernic RG35XX Plus (Knulli).
+Hypnotic dub techno, dreamy space pads, glitch, modular and chip sounds. There is no step grid: every track has a generative
 sequencer, and you shape it with Elektron-style macro "encoders" on the shoulder buttons.
+
+![Screen](art/screen.png)
+
+## Install on Knulli
+
+Download `Sinusbox-knulli.zip` from the latest release and unpack it into `roms/ports/`
+on the SD card (the SHARE partition), so you get `roms/ports/Sinusbox.sh` and the folder
+`roms/ports/sinusbox/`. It then shows up under Ports. The release also has the artwork for
+the ports list.
 
 ## Tracks and engines
 
@@ -98,6 +109,15 @@ to freeze a track.
 | SELECT + START | Backspace + Enter | save the open song |
 | MENU | Esc / Tab | projects and songs |
 
+## Scatter
+
+Tap Y for an impulse. Hold Y to scatter the last bar, and press the D-pad while holding it to pick the kind:
+up STUTTER (the last 1/16 repeated and gated), right REVERSE (the last beat backwards),
+down SLOW (the last 1/8 at half speed), left SHUFFLE (the last half bar in a new order).
+Releasing Y lets the music run on. X stays the glitch repeat.
+
+Song files are version 5 and also store each engine by name, so adding engines never shifts old songs.
+
 ## Projects and songs
 
 MENU opens the library: projects, and inside each project its songs. A opens a project or
@@ -128,13 +148,12 @@ on the SD card (on the card: `roms/ports/`).
 
 Test helpers: `sinusbox --render out.wav SECONDS [TRACK]` and `sinusbox --screenshot out.bmp [PAGE]`.
 
-Font: Terminus (SIL Open Font License 1.1), converted with `tools/psf2h.py`.
+Artwork for the ports list: `python3 tools/make-art.py` (writes `art/`).
+The SILVESTER example song: `tools/song-silvester.cpp`.
 
-## Scatter
+## Credits and license
 
-Tap Y for an impulse. Hold Y to scatter the last bar, and press the D-pad while holding it to pick the kind:
-up STUTTER (the last 1/16 repeated and gated), right REVERSE (the last beat backwards),
-down SLOW (the last 1/8 at half speed), left SHUFFLE (the last half bar in a new order).
-Releasing Y lets the music run on. X stays the glitch repeat.
+Made by Marlon.
 
-Song files are version 5 and also store each engine by name, so adding engines never shifts old songs.
+Code: MIT license, see `LICENSE`. The pixel font is Terminus Bold 8x16 by Dimitar Zhekov,
+under the SIL Open Font License 1.1, converted to `src/font.h` with `tools/psf2h.py`.
