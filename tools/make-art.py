@@ -49,21 +49,24 @@ os.makedirs(out, exist_ok=True)
 
 # marquee: the logo alone on transparent ground, with a sine running under it
 sc = 10
-m = Img(78 * sc, 30 * sc)
+m = Img(78 * sc, 36 * sc)
 logo(m, 4 * sc, 2 * sc, sc)
-m.sine(sc, 77 * sc, 25 * sc, 3 * sc, 3, FG, sc // 2)
+credit = "MADE BY MARLON"
+m.text(2 * sc + (70 * sc - len(credit) * 8 * 3) // 2, 20 * sc, credit, HI, 3)  # centred under the logo, smaller
+m.sine(sc, 77 * sc, 31 * sc, 3 * sc, 3, FG, sc // 2)
 m.save(os.path.join(out, "marquee.png"))
 
 # cover: square, dark, layered sines, logo and a line of text
 W = 640
 c = Img(W, W, BG)
 for k, (cyc, amp, col, a) in enumerate([(1.5, 120, DIM, 255), (3, 70, FG, 90), (2, 95, FG, 160), (6, 26, HI, 120)]):
-    c.sine(0, W, 415, amp, cyc, col, 4, a)
+    c.sine(0, W, 435, amp, cyc, col, 4, a)
 for x in range(0, W, 32):  # step grid along the bottom, like the sequencer
     on = x // 32 in (0, 3, 6, 8, 11, 14, 16, 19)
     c.rect(x + 4, 570, 24, 24, FG if on else DIM, 255 if on else 140)
 lsc = 7
 logo(c, (W - 70 * lsc) // 2 + 2 * lsc, 110, lsc)  # block from -2 to 42, BOX from 46 to 70 glyph units
-c.text((W - 20 * 24) // 2, 250, "GENERATIVE GROOVEBOX", FG, 3)
+c.text((W - 14 * 16) // 2, 245, "MADE BY MARLON", HI, 2)
+c.text((W - 20 * 24) // 2, 285, "GENERATIVE GROOVEBOX", FG, 3)
 c.save(os.path.join(out, "cover.png"))
 print("art written to", out)
