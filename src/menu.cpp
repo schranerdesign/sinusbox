@@ -164,7 +164,8 @@ void Menu::button(MenuHost& h, Btn b) {
                     if (optCursor == 1) {
                         h.lock();
                         h.engine->defaults();
-                        for (int i = 0; i < NTRACKS; i++) h.engine->impulse(i, false);
+                        for (int sc = 0; sc < 2; sc++)
+                            for (int i = 0; i < NTRACKS; i++) h.engine->impulse(sc, i, false);
                         h.unlock();
                     }
                     saveSong(target);

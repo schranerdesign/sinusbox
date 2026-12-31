@@ -13,7 +13,8 @@ enum VizMode { VIZ_SCOPE, VIZ_ORBIT, VIZ_TRAIL, VIZ_COUNT };
 
 struct UIState {
     int track = 0;
-    int page = PG_SND;
+    int page = PG_ENGINE;
+    int editScene = 0;      // scene shown and edited (0 = A, 1 = B)
     int activeCol = -1;     // shoulder column held: 0=L1 1=L2 2=R1 3=R2
     bool lockHeld = false;  // B held: edits become p-locks
     bool selectHeld = false;

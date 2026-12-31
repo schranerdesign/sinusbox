@@ -78,16 +78,23 @@ bool direction(Btn b, bool repeat, float accel) {
     if (!shoulders.empty()) {
         int col = shoulders.back();
         int idx = col * 2 + (vertical ? 0 : 1);
-        bool lock = held[B_B] && (ui.page == PG_SND || ui.page == PG_ENV);
-        engine.edit(ui.track, ui.page, idx, sign, accel, lock);
+        bool lock = held[B_B] && lockIndex(ui.page, idx) >= 0;
+        engine.edit(ui.editScene, ui.track, ui.page, idx, sign, accel, lock);
         ui.dirty = true;
         return true;
     }
     if (held[B_SELECT]) {
         selectUsed = true;
-        engine.bpm = std::max(40.f, std::min(240.f, engine.bpm + float(sign) * (vertical ? 1.f : 0.1f)));
-        ui.dirty = true;
-        return true;
+        if (vertical) {
+            engine.bpm = std::max(40.f, std::min(240.f, engine.bpm + float(sign)));
+            ui.dirty = true;
+            return true;
+        }
+        if (repeat) return false;
+        ui.editScene ^= 1;  // look at (and edit) the other scene; the live one keeps playing
+        toast(std::string("EDIT SCENE ") + (ui.editScene ? "B" : "A") +
+              (ui.editScene == engine.live ? " (PLAYING)" : "  A: LAUNCH"));
+        return false;
     }
     if (held[B_X]) {
         engine.glitchDiv = b == B_UP ? 1.f : b == B_RIGHT ? 0.5f : b == B_LEFT ? 2.f : 4.f;
@@ -118,6 +125,17 @@ void press(Btn b) {
     downAt[b] = lastRep[b] = SDL_GetTicks();
     if (b != B_SELECT && held[B_SELECT]) selectUsed = true;
     if (isShoulder(b)) {
+        if (held[B_SELECT] && b == B_L1 && !menu.open) {  // copy the playing scene into the one being edited
+            if (ui.editScene != engine.live) {
+                AudioLock lk;
+                engine.copyScene(engine.live, ui.editScene);
+                toast(std::string("COPIED SCENE ") + (engine.live ? "B" : "A") + " TO " + (ui.editScene ? "B" : "A"));
+                ui.dirty = true;
+            } else {
+                toast("SWITCH TO THE OTHER SCENE FIRST (SELECT+<>)");
+            }
+            return;
+        }
         shoulders.push_back(colOf(b));
         return;
     }
@@ -135,17 +153,24 @@ void press(Btn b) {
         case B_A:
             if (held[B_SELECT]) {
                 AudioLock lk;
+                TrackParams* tp = engine.scene[ui.editScene].tp;
                 bool soloed = true;
-                for (int i = 0; i < NTRACKS; i++) soloed &= (i == ui.track) != engine.t[i].mute;
-                for (int i = 0; i < NTRACKS; i++) engine.t[i].mute = soloed ? false : i != ui.track;
+                for (int i = 0; i < NTRACKS; i++) soloed &= (i == ui.track) != tp[i].mute;
+                for (int i = 0; i < NTRACKS; i++) tp[i].mute = soloed ? false : i != ui.track;
                 toast(soloed ? "SOLO OFF" : "SOLO TRACK " + std::to_string(ui.track + 1));
+                ui.dirty = true;
+            } else if (ui.editScene != engine.live || engine.queued >= 0) {
+                AudioLock lk;
+                engine.launch(ui.editScene);
+                toast(engine.queued >= 0 ? std::string("SCENE ") + (ui.editScene ? "B" : "A") + " AT NEXT BAR"
+                                         : std::string("SCENE ") + (ui.editScene ? "B" : "A"));
                 ui.dirty = true;
             }
             break;
         case B_B:
             if (held[B_SELECT]) {
                 AudioLock lk;
-                engine.clearLocks(ui.track);
+                engine.scene[ui.editScene].tp[ui.track].clearLocks();
                 toast("LOCKS CLEARED");
                 ui.dirty = true;
             }
@@ -161,7 +186,7 @@ void press(Btn b) {
             break;
         case B_Y: {
             AudioLock lk;
-            engine.impulse(ui.track, held[B_SELECT]);
+            engine.impulse(ui.editScene, ui.track, held[B_SELECT]);
             toast(held[B_SELECT] ? "REWILD" : "IMPULSE");
             ui.dirty = true;
             break;
@@ -185,7 +210,8 @@ void release(Btn b) {
     if (b == B_X) { AudioLock lk; engine.glitch = false; }
     if (b == B_SELECT && !selectUsed && !menu.open) {  // a plain tap on SELECT mutes
         AudioLock lk;
-        engine.t[ui.track].mute = !engine.t[ui.track].mute;
+        bool& m = engine.scene[ui.editScene].tp[ui.track].mute;
+        m = !m;
         ui.dirty = true;
     }
 }
@@ -352,7 +378,8 @@ int screenshot(int argc, char** argv) {
     std::vector<float> buf(1024);
     for (int i = 0; i < int(8 * SR / 512); i++) engine.process(buf.data(), 512);
     ui.track = 2;
-    int page = argc >= 4 ? atoi(argv[3]) : PG_SND;
+    int page = argc >= 4 ? atoi(argv[3]) : PG_ENGINE;
+    if (argc >= 6) ui.editScene = atoi(argv[5]) & 1;
     ui.viz = argc >= 5 ? atoi(argv[4]) % VIZ_COUNT : VIZ_SCOPE;
     ui.activeCol = 0;
     ui.hasBattery = true;
@@ -391,7 +418,8 @@ int main(int argc, char** argv) {
 
     if (argc >= 4 && !strcmp(argv[1], "--render")) {
         if (argc >= 5)  // optional: solo one track (1-based) for testing
-            for (int i = 0; i < NTRACKS; i++) engine.t[i].mute = i != atoi(argv[4]) - 1;
+            for (auto& sc : engine.scene)
+                for (int i = 0; i < NTRACKS; i++) sc.tp[i].mute = i != atoi(argv[4]) - 1;
         return renderWav(argv[2], atof(argv[3]));
     }
     if (argc >= 3 && !strcmp(argv[1], "--screenshot")) return screenshot(argc, argv);
