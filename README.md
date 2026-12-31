@@ -12,8 +12,15 @@ sequencer, and you shape it with Elektron-style macro "encoders" on the shoulder
 
 Download `Sinusbox-knulli.zip` from the latest release and unpack it into `roms/ports/`
 on the SD card (the SHARE partition), so you get `roms/ports/Sinusbox.sh` and the folder
-`roms/ports/sinusbox/`. It then shows up under Ports. The release also has the artwork for
-the ports list.
+`roms/ports/sinusbox/`. It then shows up under Ports.
+
+The release also has artwork for the ports list in `images/`. To show it, add these lines to
+the Sinusbox entry (`<path>./Sinusbox.sh</path>`) in `roms/ports/gamelist.xml`, or create the
+entry if Knulli has not yet written one, then run Update Gamelists:
+
+    <image>./images/sinusbox-image.png</image>
+    <marquee>./images/sinusbox-marquee.png</marquee>
+    <thumbnail>./images/sinusbox-cover.png</thumbnail>
 
 ## Tracks and engines
 
