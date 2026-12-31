@@ -25,6 +25,10 @@ what they do in that engine:
 | COWBELL  | two detuned squares, band-passed | TONE RESO DETUNE CLANG DRIVE CRUSH |
 | SHAKER   | grainy noise with a swelling start | TONE RESO GRAIN SWISH DRIVE CRUSH |
 | ZAP      | a sine thrown down from very high | TONE RESO DEPTH SPEED DRIVE CRUSH |
+| HAZE     | two detuned saws per note that slowly drift out of tune | CUTOFF RESO DETUNE DRIFT DRIVE CHORD |
+| CLOUD    | sine grains around the chord, scattered over octaves | CUTOFF RESO DENSITY SPRAY GRAIN CHORD |
+| GLASS    | three ringing modes per note, harmonic to bell-like | TONE RESO INHARM RING DRIVE CHORD |
+| AIR      | noise through resonant bands at the chord notes: wind and whistles | CUTOFF RESO SWEEP GUST DRIVE CHORD |
 | VA       | sine/saw/pulse morph, sub, filter envelope | CUTOFF RESO WAVE F.ENV DRIVE CHORD |
 | FM       | two-operator FM | CUTOFF RESO INDEX RATIO DRIVE CHORD |
 | WTABLE   | 8-frame morphing wavetable | CUTOFF RESO WAVE W.ENV DRIVE CHORD |
@@ -33,7 +37,7 @@ what they do in that engine:
 
 Every track has two LFOs, an arpeggiator and its own delay and reverb send.
 An acid track shows a smiley. The ENVELOPE page draws the amplitude envelope as a curve.
-A muted track shows an M block, a struck-through name and greyed steps.
+A muted track is struck through. Every engine has its own small picture next to the track name.
 
 ## Arpeggiator
 
@@ -125,3 +129,12 @@ on the SD card (on the card: `roms/ports/`).
 Test helpers: `sinusbox --render out.wav SECONDS [TRACK]` and `sinusbox --screenshot out.bmp [PAGE]`.
 
 Font: Terminus (SIL Open Font License 1.1), converted with `tools/psf2h.py`.
+
+## Scatter
+
+Tap Y for an impulse. Hold Y to scatter the last bar, and press the D-pad while holding it to pick the kind:
+up STUTTER (the last 1/16 repeated and gated), right REVERSE (the last beat backwards),
+down SLOW (the last 1/8 at half speed), left SHUFFLE (the last half bar in a new order).
+Releasing Y lets the music run on. X stays the glitch repeat.
+
+Song files are version 5 and also store each engine by name, so adding engines never shifts old songs.

@@ -25,10 +25,14 @@ static const float FM_RATIO[8] = {0.5f, 1.f, 1.414f, 2.f, 2.5f, 3.f, 3.5f, 7.f};
 static const char* FM_RATIO_NAME[8] = {"0.5", "1", "1.41", "2", "2.5", "3", "3.5", "7"};
 static const char* TYPE_NAME[E_COUNT] = {"BASSLINE", "ACID",    "KICK",   "BASSKICK", "SNARE", "CLAP", "HIHAT",
                                          "METAL",    "RIM",     "TOM",    "PERC",     "COWBELL", "SHAKER", "ZAP",
-                                         "VA",       "FM",      "WTABLE", "PLUCK",    "CHIP"};
-static const float TYPE_BASE[E_COUNT] = {36, 36, 31, 26, 55, 60, 60, 56, 67, 45, 50, 72, 60, 72, 48, 60, 48, 60, 60};
+                                         "VA",       "FM",      "WTABLE", "PLUCK",    "CHIP",
+                                         "HAZE",     "CLOUD",   "GLASS",  "AIR"};
+static const float TYPE_BASE[E_COUNT] = {36, 36, 31, 26, 55, 60, 60, 56, 67, 45, 50, 72, 60, 72, 48, 60, 48, 60, 60,
+                                         48, 60, 72, 60};
 static const float TYPE_GAIN[E_COUNT] = {0.62f, 0.42f, 0.95f, 0.95f, 0.55f, 1.10f, 0.40f, 0.30f, 0.50f, 0.75f,
-                                         0.45f, 0.30f, 0.35f, 0.50f, 0.55f, 0.36f, 0.42f, 2.2f,  0.10f};
+                                         0.45f, 0.30f, 0.35f, 0.50f, 0.55f, 0.36f, 0.42f, 2.2f,  0.10f,
+                                         0.40f, 0.90f, 0.65f, 1.10f};
+static const char* SCATTER_NAME[4] = {"STUTTER", "REVERSE", "SLOW", "SHUFFLE"};
 static const float LFO_DIV[10] = {128, 64, 32, 16, 8, 4, 2, 1, 0.5f, 0.25f};  // in 16ths
 static const char* LFO_DIV_NAME[10] = {"8 BAR", "4 BAR", "2 BAR", "1 BAR", "1/2", "1/4", "1/8", "1/16", "1/32", "1/64"};
 static const char* LFO_SHAPE_NAME[6] = {"SINE", "TRI", "SAW", "SQUARE", "S+H", "DRIFT"};
@@ -99,6 +103,7 @@ int seqLen(const TrackParams& p) { return ival(p.seq[Q_LEN], 32) + 1; }
 int engineType(const TrackParams& p) { return ival(p.snd[S_TYPE], E_COUNT); }
 const char* engineName(int type) { return TYPE_NAME[type]; }
 const char* modeName(int m) { return MODE_NAME[m]; }
+const char* scatterName(int t) { return SCATTER_NAME[t & 3]; }
 const char* scaleName(const Engine& e, int sc) { return SCALE_NAME[ival(e.scene[sc].fx[F_SCALE], 6)]; }
 const char* rootName(const Engine& e, int sc) { return NOTE_NAME[ival(e.scene[sc].fx[F_ROOT], 12)]; }
 
@@ -124,6 +129,8 @@ static float glideSec(float v) { return 0.6f * v * v; }
 static float acidDecSec(float v) { return 0.03f * std::pow(66.f, v); }
 static float tailSec(float v) { return 0.06f + 2.4f * v * v; }
 static float openMul(float v) { return 1.f + 14.f * v * v; }
+static float grainSec(float v) { return 0.04f + 0.5f * v; }
+static float ringSec(float v) { return 0.3f + 5.7f * v * v; }
 static float steps(int value, int n) { return float(value) / float(n - 1); }
 
 void envSeconds(const Engine& e, const TrackParams& p, const float* env, float out[5]) {
@@ -210,6 +217,10 @@ static const char* ENGINE_LABEL[E_COUNT][8] = {
     {"ENGINE", "TUNE", "CUTOFF", "RESO", "WAVE", "W.ENV", "DRIVE", "CHORD"},     // WTABLE
     {"ENGINE", "TUNE", "CUTOFF", "RESO", "BRIGHT", "RING", "DRIVE", "CHORD"},    // PLUCK
     {"ENGINE", "TUNE", "CUTOFF", "RESO", "DUTY", "ARP", "DRIVE", "CHORD"},       // CHIP
+    {"ENGINE", "TUNE", "CUTOFF", "RESO", "DETUNE", "DRIFT", "DRIVE", "CHORD"},   // HAZE
+    {"ENGINE", "TUNE", "CUTOFF", "RESO", "DENSITY", "SPRAY", "GRAIN", "CHORD"},  // CLOUD
+    {"ENGINE", "TUNE", "TONE", "RESO", "INHARM", "RING", "DRIVE", "CHORD"},      // GLASS
+    {"ENGINE", "TUNE", "CUTOFF", "RESO", "SWEEP", "GUST", "DRIVE", "CHORD"},     // AIR
 };
 
 const char* paramLabel(const TrackParams& p, int page, int i) {
@@ -279,11 +290,15 @@ std::string paramText(const Engine& e, int sc, const TrackParams& p, int page, i
                     if (type == E_FM) return FM_RATIO_NAME[ival(v, n)];
                     if (type == E_BASSLINE) return v < 0.02f ? "OFF" : secs(glideSec(v));
                     if (type == E_ACID) return secs(acidDecSec(v));
+                    if (type == E_GLASS) return secs(ringSec(v));
                     if (type == E_CHIP) {
                         if (v < 0.05f) return "OFF";
                         snprintf(b, sizeof b, "%dHZ", int(8.f + v * 42.f));
                         return b;
                     }
+                    return pct(v);
+                case S_DRIVE:
+                    if (type == E_CLOUD) return secs(grainSec(v));
                     return pct(v);
                 case S_AUX:
                     if (hasChord(type)) return CHORD_NAME[ival(v, n)];
@@ -448,8 +463,8 @@ void Engine::defaults() {
          {0.78f, 0.85f, 0.70f, 0.85f, 1.00f, 0.72f, 0.45f, 0.10f},
          {steps(1, 10), 0.65f, steps(0, 10), steps(0, 6), steps(0, 10), 0.70f, steps(2, 10), steps(5, 6)},
          {ARP_OFF, steps(2, 8), 0.f, 0.f, 0.5f, 1.f, 0.f, 0.f}, 0.30f, 0.75f, 0x1F0Fu},
-        // 6 chords: FM, drifting
-        {{ty(E_FM), 0.5f, 0.50f, 0.10f, 0.35f, steps(1, 8), 0.15f, steps(1, 7)},
+        // 6 glass bells, drifting
+        {{ty(E_GLASS), 0.5f, 0.62f, 0.10f, 0.35f, 0.55f, 0.10f, steps(2, 7)},
          {steps(M_TURING, 5), steps(15, 32), steps(7, 33), 0.10f, 0.08f, 0.f, steps(7, 25), steps(4, 8)},
          {0.10f, 0.62f, 0.25f, 0.60f, 0.50f, 0.52f, 0.40f, 0.20f},
          {steps(3, 10), 0.56f, steps(5, 10), steps(5, 6), steps(3, 10), 0.5f, steps(0, 10), steps(0, 6)},
@@ -500,8 +515,7 @@ void Engine::defaults() {
         c.send[0] = 0.20f;
         c.send[1] = 0.35f;
     }
-    B.tp[4].snd[S_AUX] = steps(3, 7);
-    B.tp[4].snd[S_CUTOFF] = 0.48f;
+    setv(B.tp[4].snd, {ty(E_CLOUD), 0.5f, 0.55f, 0.10f, 0.50f, 0.45f, 0.40f, steps(3, 7)});
     B.tp[5].snd[S_AUX] = steps(4, 7);
     B.tp[5].seq[Q_DENS] = steps(9, 33);
     B.tp[6].arp[A_MODE] = steps(4, 8);
@@ -845,6 +859,8 @@ void Engine::trigger(int ti, float semi, float vel, int gateSamples) {
     v.arpCount = 0;
     v.age = 0;
     v.lp1 = 1.f;
+    if (type == E_GLASS)
+        for (auto& m : v.mode) { m[0] = 1.f; m[1] = 0.8f * vel; m[2] = 0.6f * vel; }
     if (isDrum(type) || type == E_FM)
         for (auto& s : v.sub) { s.o.ph = 0.f; s.m.ph = 0.f; }
     if (type == E_PLUCK) {
@@ -927,6 +943,21 @@ void Engine::renderTrack(int ti, float* dry, float* dsend, float* rsend, int n) 
     float zapCoef = std::exp(-1.f / ((0.003f + 0.15f * chr * chr) * SR));
     int clapGap = int((0.005f + 0.02f * tim) * SR);
     float clapRoom = (0.04f + 0.5f * chr * chr) * SR;
+    // dreamy engines: slow random drift, gusts and a slow sweep, moved once per block
+    float bsec = float(n) / SR;
+    if (tr.rng.uni() < bsec / 0.8f) v.driftTgt = tr.rng.bi();
+    if (tr.rng.uni() < bsec / 0.35f) v.gustTgt = 0.3f + 0.7f * tr.rng.uni();
+    v.drift += (v.driftTgt - v.drift) * std::min(1.f, bsec / 0.6f);
+    v.gust += (v.gustTgt - v.gust) * std::min(1.f, bsec / 0.25f);
+    v.sweepPh += bsec * 0.07f;
+    if (v.sweepPh > 1.f) v.sweepPh -= 1.f;
+    float hazeDet = std::exp2(tim * 30.f / 1200.f), hazeDrift = std::exp2(v.drift * chr * 0.35f / 12.f);
+    float grainRate = (3.f + tim * tim * 80.f) / SR, grainLen = grainSec(e[S_DRIVE]) * SR;
+    float glassR2 = 2.f + tim * 0.76f, glassR3 = 3.f + tim * 2.4f, ring = ringSec(chr) * SR;
+    float glassC[3] = {std::exp(-1.f / ring), std::exp(-1.f / (ring * 0.6f)), std::exp(-1.f / (ring * 0.35f))};
+    float airK = 2.f - 1.98f * reso, airGust = 1.f - chr + chr * v.gust;
+    float airMul[NSUB];
+    for (int j = 0; j < NSUB; j++) airMul[j] = std::exp2(tim * std::sin(TAU * v.sweepPh + float(j)));
     int hold = crushes ? 1 + int(aux * aux * 24.f) : 1;
     float bitsQ = crushes && aux > 0.01f ? std::pow(2.f, 12.f - aux * 9.f) : 0.f;
     float ratio = FM_RATIO[ival(chr, 8)];
@@ -1066,6 +1097,69 @@ void Engine::renderTrack(int ti, float* dry, float* dsend, float* rsend, int n) 
                 x = softclip(v.f.lp * drive);
                 break;
             }
+            case E_HAZE: {  // two detuned saws per note, wandering slowly out of tune
+                for (int j = 0; j < nv; j++) {
+                    Sub& sb = v.sub[j];
+                    float d = sdt[j] * hazeDrift, d1 = d * hazeDet, d2 = d / hazeDet;
+                    float s1 = 2.f * sb.o.ph - 1.f - polyblep(sb.o.ph, d1);
+                    float s2 = 2.f * sb.m.ph - 1.f - polyblep(sb.m.ph, d2);
+                    sb.o.adv(d1);
+                    sb.m.adv(d2);
+                    x += (s1 + s2) * 0.5f;
+                }
+                if (nv == 1) x += v.subOsc.sine(dt * 0.5f) * 0.3f;
+                v.f.process(x, cut, k);
+                x = softclip(v.f.lp * drive);
+                break;
+            }
+            case E_CLOUD: {  // short sine grains around the chord, scattered over octaves
+                if (tr.rng.uni() < grainRate) {
+                    for (auto& g : v.grain) {
+                        if (g.on) continue;
+                        static const float SPRAY[6] = {0.f, 12.f, -12.f, 7.f, 19.f, 24.f};
+                        int j = int(tr.rng.next() % uint32_t(nv));
+                        float semi = tr.rng.uni() < chr ? SPRAY[1 + tr.rng.next() % 5] : 0.f;
+                        g = {tr.rng.uni(), sdt[j] * std::exp2(semi / 12.f), 0.f, grainLen, 0.4f + 0.6f * tr.rng.uni(), true};
+                        break;
+                    }
+                }
+                for (auto& g : v.grain) {
+                    if (!g.on) continue;
+                    float w = std::sin(PI * g.pos / g.len);
+                    x += std::sin(TAU * g.ph) * w * w * g.amp;
+                    g.ph += g.dt;
+                    if (g.ph >= 1.f) g.ph -= 1.f;
+                    if (++g.pos >= g.len) g.on = false;
+                }
+                v.f.process(x, cut, k);
+                x = softclip(v.f.lp * 0.8f);
+                break;
+            }
+            case E_GLASS: {  // three ringing modes per note, from harmonic to bell-like
+                for (int j = 0; j < nv; j++) {
+                    Sub& sb = v.sub[j];
+                    float* m = v.mode[j];
+                    x += std::sin(TAU * sb.o.ph) * m[0] + 0.5f * std::sin(TAU * sb.m.ph) * m[1] +
+                         0.3f * std::sin(TAU * v.metal[j].ph) * m[2];
+                    sb.o.adv(sdt[j]);
+                    sb.m.adv(sdt[j] * glassR2);
+                    v.metal[j].adv(sdt[j] * glassR3);
+                    for (int q = 0; q < 3; q++) m[q] *= glassC[q];
+                }
+                v.f.process(x, cut, k);
+                x = softclip(v.f.lp * drive);
+                break;
+            }
+            case E_AIR: {  // noise through resonant bands at the chord notes: wind, breath, whistles
+                float nz = tr.rng.bi();
+                for (int j = 0; j < nv; j++) {
+                    v.band[j].process(nz, sdt[j] * SR * airMul[j], airK);
+                    x += v.band[j].bp;
+                }
+                v.f.process(x * airGust, cut, 1.4f);
+                x = softclip(v.f.lp * drive);
+                break;
+            }
             case E_METAL: {
                 float metal = 0.f;
                 for (int j = 0; j < 6; j++) metal += v.metal[j].pulse(dt * 4.f * (1.f + (metalRatio[j] - 1.f) * spread), 0.5f);
@@ -1193,6 +1287,12 @@ void Engine::master(const float* dry, const float* ds, const float* rs, float* o
     }
     glitchWas = glitch;
     glitchDivWas = glitchDiv;
+    bool scat = scatter && !glitch;
+    if (scat && !scatterWas) { sW0 = gL.w; sSeed = rng.next() | 1u; }
+    if (scat && (!scatterWas || scatterType != sTypeWas)) sPos = 0;
+    scatterWas = scat;
+    sTypeWas = scatterType;
+    int unit = std::max(64, std::min(int(sp16), gL.mask / 9));
 
     float peak = 0.f;
     for (int s = 0; s < n; s++) {
@@ -1209,7 +1309,47 @@ void Engine::master(const float* dry, const float* ds, const float* rs, float* o
         float L = dry[s] + yl * 0.8f + rl * 0.7f;
         float R = dry[s] + yr * 0.8f + rr * 0.7f;
 
-        gL.write(L); gR.write(R);
+        if (!scat) { gL.write(L); gR.write(R); }  // while scattering, the captured bar stays as it was
+        if (scat) {
+            float src, env;
+            switch (scatterType & 3) {
+                case 0: {  // stutter: the last 1/16 repeated, gated in 1/32s
+                    int in = sPos % unit, half = std::max(1, unit / 2), loc = sPos % half;
+                    float open = float(half) * 0.6f;
+                    src = float(sW0 - unit + in);
+                    env = float(loc) < open ? std::min(1.f, std::min(float(loc), open - float(loc)) / 48.f) : 0.f;
+                    break;
+                }
+                case 1: {  // reverse: the last beat played backwards
+                    int len = 4 * unit, in = sPos % len;
+                    src = float(sW0 - 1 - in);
+                    env = std::min(1.f, float(std::min(in, len - in)) / 48.f);
+                    break;
+                }
+                case 2: {  // slow: the last 1/8 at half speed, an octave down
+                    float len = float(2 * unit), pos = std::fmod(float(sPos) * 0.5f, len);
+                    src = float(sW0) - len + pos;
+                    env = std::min(1.f, std::min(pos, len - pos) / 24.f);
+                    break;
+                }
+                default: {  // shuffle: the last half bar in 1/16 slices, in a new order, some reversed
+                    int k = sPos / unit, in = sPos % unit;
+                    uint32_t h = hash32(uint32_t(k) * 0x9E3779B9u ^ sSeed);
+                    int slice = int(h % 8u);
+                    bool rev = ((h >> 8) & 3u) == 0u;
+                    src = float(sW0 - 8 * unit + slice * unit + (rev ? unit - 1 - in : in));
+                    env = std::min(1.f, float(std::min(in, unit - in)) / 48.f);
+                    break;
+                }
+            }
+            int i0 = int(std::floor(src));
+            float fr = src - float(i0);
+            float l0 = gL.b[i0 & gL.mask], l1 = gL.b[(i0 + 1) & gL.mask];
+            float r0 = gR.b[i0 & gR.mask], r1 = gR.b[(i0 + 1) & gR.mask];
+            L = (l0 + (l1 - l0) * fr) * env;
+            R = (r0 + (r1 - r0) * fr) * env;
+            sPos++;
+        }
         if (glitch) {
             int idx = (gStart + gPos) & gL.mask;
             float fade = std::min(1.f, std::min(float(gPos), float(gLen - gPos)) / 48.f);
@@ -1294,7 +1434,7 @@ void Engine::process(float* out, int frames) {
 bool Engine::save(const char* path) const {
     FILE* f = fopen(path, "w");
     if (!f) return false;
-    fprintf(f, "SINUSBOX 4\nBPM %.2f\nLIVE %d\n", double(bpm), live);
+    fprintf(f, "SINUSBOX 5\nBPM %.2f\nLIVE %d\n", double(bpm), live);
     for (int i = 0; i < NTRACKS; i++) fprintf(f, "REG %d %u %u\n", i, t[i].reg, t[i].cartSeed);
     for (int sc = 0; sc < 2; sc++) {
         const Scene& S = scene[sc];
@@ -1312,6 +1452,7 @@ bool Engine::save(const char* path) const {
                 fprintf(f, "\n");
             }
             fprintf(f, "SEND %d %.5f %.5f\n", i, double(p.send[0]), double(p.send[1]));
+            fprintf(f, "TYPE %d %s\n", i, TYPE_NAME[engineType(p)]);  // by name: safe when engines are added
             for (int s = 0; s < NSTEPS; s++)
                 for (int k = 0; k < NLOCK; k++)
                     if (p.lock[s][k] >= 0.f) fprintf(f, "LOCK %d %d %d %.5f\n", i, s, k, double(p.lock[s][k]));
@@ -1328,7 +1469,7 @@ bool Engine::load(const char* path) {
     if (!fgets(line, sizeof line, f)) { fclose(f); return false; }
     // version 2: six tracks and eight engines. Tracks 7 and 8 come from the example song, muted.
     int ver = 0;
-    if (sscanf(line, "SINUSBOX %d", &ver) != 1 || ver < 2 || ver > 4) { fclose(f); return false; }
+    if (sscanf(line, "SINUSBOX %d", &ver) != 1 || ver < 2 || ver > 5) { fclose(f); return false; }
     bool v2 = ver == 2;
     if (v2) defaults();
     for (auto& S : scene)
@@ -1348,7 +1489,7 @@ bool Engine::load(const char* path) {
         int i, a, c;
         unsigned u1, u2;
         float x[F_COUNT], val, val2;
-        char tag[8];
+        char tag[16];
         if (sscanf(line, "BPM %f", &val) == 1) bpm = std::max(40.f, std::min(240.f, val));
         else if (sscanf(line, "LIVE %d", &a) == 1) live = a & 1;
         else if (sscanf(line, "SCENE %d", &a) == 1) sc = a & 1;
@@ -1356,14 +1497,17 @@ bool Engine::load(const char* path) {
         else if (sscanf(line, "FX %f %f %f %f %f %f %f %f %f %f", &x[0], &x[1], &x[2], &x[3], &x[4], &x[5], &x[6], &x[7],
                         &x[8], &x[9]) == F_COUNT)
             for (int k = 0; k < F_COUNT; k++) scene[sc].fx[k] = clamp01(x[k]);
-        else if (sscanf(line, "MUTE %d %d", &i, &a) == 2 && i >= 0 && i < NTRACKS) scene[sc].tp[i].mute = a != 0;
+        else if (sscanf(line, "TYPE %d %15s", &i, tag) == 2 && i >= 0 && i < NTRACKS) {
+            for (int k = 0; k < E_COUNT; k++)
+                if (!strcmp(tag, TYPE_NAME[k])) scene[sc].tp[i].snd[S_TYPE] = steps(k, E_COUNT);
+        } else if (sscanf(line, "MUTE %d %d", &i, &a) == 2 && i >= 0 && i < NTRACKS) scene[sc].tp[i].mute = a != 0;
         else if (sscanf(line, "SEND %d %f %f", &i, &val, &val2) == 3 && i >= 0 && i < NTRACKS) {
             scene[sc].tp[i].send[0] = clamp01(val);
             scene[sc].tp[i].send[1] = clamp01(val2);
         } else if (sscanf(line, "LOCK %d %d %d %f", &i, &a, &c, &val) == 4 && i >= 0 && i < NTRACKS && a >= 0 &&
                    a < NSTEPS && c >= 0 && c < NLOCK)
             scene[sc].tp[i].lock[a][c] = clamp01(val);
-        else if (sscanf(line, "%7s %d %f %f %f %f %f %f %f %f", tag, &i, &x[0], &x[1], &x[2], &x[3], &x[4], &x[5], &x[6],
+        else if (sscanf(line, "%15s %d %f %f %f %f %f %f %f %f", tag, &i, &x[0], &x[1], &x[2], &x[3], &x[4], &x[5], &x[6],
                         &x[7]) == 10 && i >= 0 && i < NTRACKS) {
             TrackParams& p = scene[sc].tp[i];
             float* dst = !strcmp(tag, "SND") ? p.snd : !strcmp(tag, "SEQ") ? p.seq : !strcmp(tag, "ENV") ? p.env
@@ -1371,6 +1515,7 @@ bool Engine::load(const char* path) {
             if (dst) for (int k = 0; k < 8; k++) dst[k] = clamp01(x[k]);
             if (ver == 2 && dst == p.snd) p.snd[S_TYPE] = steps(V2_TYPE[ival(x[0], 8)], E_COUNT);
             if (ver == 3 && dst == p.snd) p.snd[S_TYPE] = steps(V3_TYPE[ival(x[0], 11)], E_COUNT);
+            if (ver == 4 && dst == p.snd) p.snd[S_TYPE] = steps(ival(x[0], 19), E_COUNT);
         }
     }
     fclose(f);

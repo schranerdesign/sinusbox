@@ -32,7 +32,8 @@ SDL_Renderer* gRen = nullptr;
 bool held[B_COUNT] = {};
 Uint32 downAt[B_COUNT] = {}, lastRep[B_COUNT] = {};
 std::vector<int> shoulders;  // columns in press order
-bool selectUsed = false;     // SELECT was used as a modifier, so releasing it does not mute
+bool selectUsed = false;
+bool yScatter = false;       // Y was held long or with the D-pad: it scatters, and releasing it does no impulse     // SELECT was used as a modifier, so releasing it does not mute
 bool quit = false;
 Uint32 lastAutosave = 0, lastPower = 0;
 
@@ -99,6 +100,12 @@ bool direction(Btn b, bool repeat, float accel) {
         ui.editScene ^= 1;  // look at (and edit) the other scene; the live one keeps playing
         toast(std::string("EDIT SCENE ") + (ui.editScene ? "B" : "A") +
               (ui.editScene == engine.live ? " (PLAYING)" : "  SELECT+A: LAUNCH"));
+        return false;
+    }
+    if (held[B_Y] && !held[B_SELECT]) {  // scatter: the D-pad picks the kind
+        engine.scatterType = b == B_UP ? 0 : b == B_RIGHT ? 1 : b == B_DOWN ? 2 : 3;
+        engine.scatter = true;
+        yScatter = true;
         return false;
     }
     if (held[B_X]) {
@@ -208,13 +215,16 @@ void press(Btn b) {
                 engine.glitch = true;
             }
             break;
-        case B_Y: {
-            AudioLock lk;
-            engine.impulse(ui.editScene, ui.track, held[B_SELECT]);
-            toast(held[B_SELECT] ? "REWILD" : "IMPULSE");
-            ui.dirty = true;
+        case B_Y:
+            yScatter = false;
+            if (held[B_SELECT]) {  // rewild right away; a plain Y decides on release (tap: impulse, hold: scatter)
+                AudioLock lk;
+                engine.impulse(ui.editScene, ui.track, true);
+                toast("REWILD");
+                ui.dirty = true;
+                yScatter = true;  // so the release does nothing more
+            }
             break;
-        }
         case B_START:
             if (held[B_SELECT]) quickSave();
             else { AudioLock lk; engine.setPlaying(!engine.playing); }
@@ -232,6 +242,16 @@ void release(Btn b) {
             if (shoulders[i] == c) { shoulders.erase(shoulders.begin() + long(i)); break; }
     }
     if (b == B_X) { AudioLock lk; engine.glitch = false; }
+    if (b == B_Y && !menu.open) {
+        AudioLock lk;
+        if (engine.scatter) engine.scatter = false;
+        else if (!yScatter) {
+            engine.impulse(ui.editScene, ui.track, false);
+            toast("IMPULSE");
+            ui.dirty = true;
+        }
+        yScatter = false;
+    }
     if (b == B_SELECT && !selectUsed && !menu.open) {  // a plain tap on SELECT mutes
         AudioLock lk;
         bool& m = engine.scene[ui.editScene].tp[ui.track].mute;
@@ -338,6 +358,13 @@ void handle(const SDL_Event& ev) {
 }
 
 void syncUi() {
+    if (held[B_Y] && !held[B_SELECT] && !menu.open && !engine.scatter && !yScatter &&
+        SDL_GetTicks() - downAt[B_Y] > 250) {  // held long enough: scatter with the last kind
+        AudioLock lk;
+        engine.scatter = true;
+        yScatter = true;
+    }
+    ui.scatterHeld = engine.scatter;
     ui.activeCol = shoulders.empty() ? -1 : shoulders.back();
     ui.lockHeld = held[B_B] && !held[B_SELECT];
     ui.selectHeld = held[B_SELECT] && selectUsed;

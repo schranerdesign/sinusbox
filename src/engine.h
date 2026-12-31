@@ -20,6 +20,7 @@ enum EngineType {
     E_KICK, E_BASSKICK, E_SNARE, E_CLAP, E_HIHAT, E_METAL, E_RIM, E_TOM, E_PERC,       // drums
     E_COWBELL, E_SHAKER, E_ZAP,
     E_VA, E_FM, E_WAVE, E_PLUCK, E_CHIP,                                               // melodic
+    E_HAZE, E_CLOUD, E_GLASS, E_AIR,                                                   // dreamy
     E_COUNT
 };
 enum SeqMode { M_EUCL, M_TURING, M_LOGIC, M_CHAOS, M_CART, M_COUNT };
@@ -65,8 +66,17 @@ struct Sub {
     int ksLen = 2, ksPos = 0;
 };
 
+struct Grain {
+    float ph = 0.f, dt = 0.f, pos = 0.f, len = 1.f, amp = 0.f;
+    bool on = false;
+};
+
 struct Voice {
     Sub sub[NSUB];
+    SVF band[NSUB];              // AIR: one resonant band per chord note
+    float mode[NSUB][3] = {};    // GLASS: ringing level of each mode
+    Grain grain[8];              // CLOUD
+    float drift = 0.f, driftTgt = 0.f, gust = 1.f, gustTgt = 1.f, sweepPh = 0.f;
     Osc subOsc, metal[6];
     SVF f;
     ADSR env;
@@ -123,6 +133,8 @@ struct Engine {
 
     bool glitch = false;
     float glitchDiv = 1.f;  // in 16th notes
+    bool scatter = false;   // slices of the last bar, replayed in a pattern
+    int scatterType = 0;    // 0 stutter, 1 reverse, 2 slow, 3 shuffle
     float masterMeter = 0.f;
     float scope[SCOPE_N] = {};  // the mix, mono, for the background view
     int scopeW = 0;
@@ -152,6 +164,9 @@ private:
     bool glitchWas = false;
     float glitchDivWas = 0.f;
     int gStart = 0, gLen = 1, gPos = 0;
+    bool scatterWas = false;
+    int sW0 = 0, sPos = 0, sTypeWas = -1;
+    uint32_t sSeed = 1;
     float crushHold[2] = {};
     int crushCount = 0;
     int64_t lastBar = -1;
@@ -180,6 +195,7 @@ int lockIndex(int page, int idx);  // -1: not lockable
 void envSeconds(const Engine& e, const TrackParams& p, const float* env, float out[5]);
 const char* engineName(int type);
 const char* modeName(int mode);
+const char* scatterName(int type);
 const char* scaleName(const Engine& e, int sc);
 const char* rootName(const Engine& e, int sc);
 int ival(float v, int steps);
