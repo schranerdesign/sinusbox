@@ -7,7 +7,7 @@
 #include "dsp.h"
 
 constexpr int NTRACKS = 8;
-constexpr int NSTEPS = 32;   // longest sequence; also the p-lock memory per track
+constexpr int NSTEPS = 64;   // longest sequence; also the p-lock memory per track
 constexpr int NLOCK = 18;    // lockable: 8 ENGINE (TYPE excluded) + 8 ENVELOPE + 2 sends
 constexpr int NSUB = 4;      // voices per track (chords)
 constexpr int KS_N = 2048;   // plucked-string delay line
@@ -97,7 +97,7 @@ struct Track {
     int cur = 0;           // current step index within the sequence
     double next = 0.0;     // sample time of the next step
     double stepDur = 6000.0;
-    uint32_t reg = 0xACE1u;      // shift register (Turing machine / pitch source)
+    uint64_t reg = 0xACE1u;      // shift register (Turing machine / pitch source), up to 64 bits
     uint32_t cartSeed = 0x1234u; // cell contents of the cartesian grid
     float chaosX = 0.5f;
     int cartX = 0, cartY = 0;
@@ -185,6 +185,8 @@ private:
 // Parameter metadata for the UI.
 int seqMode(const TrackParams& p);
 int seqLen(const TrackParams& p);
+int seqDens(const TrackParams& p);  // 0..NSTEPS: hits, or a density in 64ths
+bool hitMode(int mode);             // DENS counts hits (euclid, logic)
 int engineType(const TrackParams& p);
 int paramSteps(const TrackParams& p, int page, int idx);
 const char* paramLabel(const TrackParams& p, int page, int idx);

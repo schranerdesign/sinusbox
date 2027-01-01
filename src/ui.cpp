@@ -159,7 +159,7 @@ void drawTracks(SDL_Renderer* r, const Engine& e, const UIState& ui) {
             else icon(r, type, 107, y + 6 - bob, sel ? FG : MID);
         }
 
-        int len = seqLen(p), m = seqMode(p), dens = ival(p.seq[Q_DENS], 33);
+        int len = seqLen(p), m = seqMode(p), dens = seqDens(p);
         int pages = (len + 15) / 16;
         int page = 0;
         if (ui.stepMode && sel) page = ui.stepCursor / 16;
@@ -171,7 +171,7 @@ void drawTracks(SDL_Renderer* r, const Engine& e, const UIState& ui) {
                 rect(r, x + CELL_IW / 2 - 1, cy + CELL_H / 2 - 1, 2, 2, FAINT);
                 continue;
             }
-            bool g = m == M_EUCL ? euclid(s, len, std::min(dens, len), ival(p.seq[Q_ROT], 32) % len)
+            bool g = m == M_EUCL ? euclid(s, len, std::min(dens, len), ival(p.seq[Q_ROT], NSTEPS) % len)
                                  : (liveView && t.histGate[s]);
             bool cur = e.playing && liveView && s == t.cur;
             bool locked = p.stepLocked(s);
@@ -193,7 +193,7 @@ void drawTracks(SDL_Renderer* r, const Engine& e, const UIState& ui) {
             }
         }
         if (pages > 1)
-            for (int pg = 0; pg < pages; pg++) rect(r, 624, y + 6 + pg * 7, 3, 5, pg == page ? FG : FAINT);
+            for (int pg = 0; pg < pages; pg++) rect(r, 624, y + 3 + pg * 5, 3, 4, pg == page ? FG : FAINT);
     }
     rect(r, 12, TR_Y0 + NTRACKS * TR_ROWH + 2, 616, 1, FAINT);
 }

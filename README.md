@@ -104,6 +104,8 @@ into the one you are editing.
 
 ## Sequencer modes (one per track)
 
+Each track runs 1 to 64 steps (LENGTH), shown as up to four pages of 16; the marks at the right edge of a row show the pages.
+
 - **EUCLID**: hits spread evenly over the length, rotation.
 - **TURING**: a looping shift register; MUTATE flips bits, so the loop slowly changes.
 - **LOGIC**: two Euclidean rhythms (A over LENGTH, B over LENGTH-1) combined with AND/OR/XOR/NAND/A-B. The phase drift makes long patterns.

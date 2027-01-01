@@ -99,7 +99,10 @@ int ival(float v, int steps) {
     return r < 0 ? 0 : (r > steps - 1 ? steps - 1 : r);
 }
 int seqMode(const TrackParams& p) { return ival(p.seq[Q_MODE], M_COUNT); }
-int seqLen(const TrackParams& p) { return ival(p.seq[Q_LEN], 32) + 1; }
+int seqLen(const TrackParams& p) { return ival(p.seq[Q_LEN], NSTEPS) + 1; }
+int seqDens(const TrackParams& p) { return ival(p.seq[Q_DENS], NSTEPS + 1); }
+bool hitMode(int m) { return m == M_EUCL || m == M_LOGIC; }
+static float densFrac(int d) { return float(std::min(d, NSTEPS)) / float(NSTEPS); }
 int engineType(const TrackParams& p) { return ival(p.snd[S_TYPE], E_COUNT); }
 const char* engineName(int type) { return TYPE_NAME[type]; }
 const char* modeName(int m) { return MODE_NAME[m]; }
@@ -165,9 +168,9 @@ int paramSteps(const TrackParams& p, int page, int i) {
             int m = seqMode(p);
             switch (i) {
                 case Q_MODE: return M_COUNT;
-                case Q_LEN: return 32;
-                case Q_DENS: return 33;
-                case Q_ROT: return m == M_EUCL ? 32 : m == M_LOGIC ? 33 : m == M_CART ? 4 : 0;
+                case Q_LEN: return NSTEPS;
+                case Q_DENS: return NSTEPS + 1;
+                case Q_ROT: return m == M_EUCL ? NSTEPS : m == M_LOGIC ? NSTEPS + 1 : m == M_CART ? 4 : 0;
                 case Q_MUT: return m == M_LOGIC ? 5 : m == M_CART ? 8 : 0;
                 case Q_RANGE: return 25;
                 case Q_RATE: return 8;
@@ -312,8 +315,8 @@ std::string paramText(const Engine& e, int sc, const TrackParams& p, int page, i
                 case Q_MODE: return MODE_NAME[ival(v, n)];
                 case Q_LEN: snprintf(b, sizeof b, "%d", ival(v, n) + 1); return b;
                 case Q_DENS:
-                    if (m == M_EUCL || m == M_LOGIC) { snprintf(b, sizeof b, "%d", std::min(ival(v, n), len)); return b; }
-                    return pct(float(ival(v, n)) / 32.f);
+                    if (hitMode(m)) { snprintf(b, sizeof b, "%d", std::min(ival(v, n), len)); return b; }
+                    return pct(densFrac(ival(v, n)));
                 case Q_ROT:
                     if (m == M_EUCL) { snprintf(b, sizeof b, "%d", ival(v, n) % len); return b; }
                     if (m == M_LOGIC) { snprintf(b, sizeof b, "%d", std::min(ival(v, n), std::max(1, len - 1))); return b; }
@@ -435,49 +438,49 @@ void Engine::defaults() {
     const Def defs[NTRACKS] = {
         // 1 dub bass
         {{ty(E_BASSLINE), 0.5f, 0.30f, 0.15f, 0.15f, 0.35f, 0.30f, 0.50f},
-         {steps(M_TURING, 5), steps(15, 32), steps(9, 33), 0.f, 0.15f, 0.f, steps(7, 25), steps(4, 8)},
+         {steps(M_TURING, 5), steps(15, 64), steps(18, 65), 0.f, 0.15f, 0.f, steps(7, 25), steps(4, 8)},
          {0.15f, 0.60f, 0.60f, 0.50f, 0.75f, 0.70f, 0.25f, 0.15f},
          {steps(2, 10), 0.60f, steps(0, 10), steps(0, 6), steps(3, 10), 0.5f, steps(2, 10), steps(0, 6)},
          {ARP_OFF, steps(2, 8), 0.f, 0.f, 0.5f, 1.f, 0.f, 0.f}, 0.05f, 0.12f, 0x9D2Bu},
         // 2 kick
         {{ty(E_KICK), 0.5f, 0.55f, 0.10f, 0.30f, 0.30f, 0.15f, 0.25f},
-         {steps(M_EUCL, 5), steps(15, 32), steps(3, 33), 0.f, 0.f, 0.f, 0.f, steps(2, 8)},
+         {steps(M_EUCL, 5), steps(15, 64), steps(3, 65), 0.f, 0.f, 0.f, 0.f, steps(2, 8)},
          {0.f, 0.50f, 0.f, 0.35f, 0.30f, 0.75f, 0.05f, 0.20f},
          {steps(3, 10), 0.5f, steps(0, 10), steps(0, 6), steps(3, 10), 0.5f, steps(0, 10), steps(0, 6)},
          {ARP_OFF, steps(2, 8), 0.f, 0.f, 0.5f, 1.f, 0.f, 0.f}, 0.f, 0.06f, 0xACE1u},
         // 3 hihat
         {{ty(E_HIHAT), 0.5f, 0.84f, 0.20f, 0.55f, 0.10f, 0.10f, 0.20f},
-         {steps(M_TURING, 5), steps(15, 32), steps(14, 33), 0.f, 0.20f, 0.10f, steps(3, 25), steps(2, 8)},
+         {steps(M_TURING, 5), steps(15, 64), steps(28, 65), 0.f, 0.20f, 0.10f, steps(3, 25), steps(2, 8)},
          {0.f, 0.18f, 0.f, 0.12f, 0.06f, 0.32f, 0.40f, 0.40f},
          {steps(3, 10), 0.625f, steps(7, 10), steps(1, 6), steps(3, 10), 0.5f, steps(0, 10), steps(0, 6)},
          {ARP_OFF, steps(2, 8), 0.f, 0.f, 0.5f, 1.f, 0.f, 0.f}, 0.08f, 0.14f, 0x5A3Cu},
         // 4 rim clicks, wandering on the cartesian grid
         {{ty(E_RIM), 0.5f, 0.70f, 0.35f, 0.40f, 0.30f, 0.10f, 0.15f},
-         {steps(M_CART, 5), steps(15, 32), steps(9, 33), steps(3, 4), steps(2, 8), 0.05f, steps(5, 25), steps(2, 8)},
+         {steps(M_CART, 5), steps(15, 64), steps(18, 65), steps(3, 4), steps(2, 8), 0.05f, steps(5, 25), steps(2, 8)},
          {0.f, 0.30f, 0.f, 0.25f, 0.10f, 0.42f, 0.35f, 0.30f},
          {steps(3, 10), 0.5f, steps(0, 10), steps(0, 6), steps(3, 10), 0.5f, steps(0, 10), steps(0, 6)},
          {ARP_OFF, steps(2, 8), 0.f, 0.f, 0.5f, 1.f, 0.f, 0.f}, 0.35f, 0.40f, 0x7777u},
         // 5 pad: wavetable min9
         {{ty(E_WAVE), 0.5f, 0.40f, 0.15f, 0.35f, 0.20f, 0.08f, steps(2, 7)},
-         {steps(M_EUCL, 5), steps(31, 32), steps(3, 33), 0.f, 0.05f, 0.f, steps(5, 25), steps(4, 8)},
+         {steps(M_EUCL, 5), steps(31, 64), steps(3, 65), 0.f, 0.05f, 0.f, steps(5, 25), steps(4, 8)},
          {0.78f, 0.85f, 0.70f, 0.85f, 1.00f, 0.72f, 0.45f, 0.10f},
          {steps(1, 10), 0.65f, steps(0, 10), steps(0, 6), steps(0, 10), 0.70f, steps(2, 10), steps(5, 6)},
          {ARP_OFF, steps(2, 8), 0.f, 0.f, 0.5f, 1.f, 0.f, 0.f}, 0.30f, 0.75f, 0x1F0Fu},
         // 6 glass bells, drifting
         {{ty(E_GLASS), 0.5f, 0.62f, 0.10f, 0.35f, 0.55f, 0.10f, steps(2, 7)},
-         {steps(M_TURING, 5), steps(15, 32), steps(7, 33), 0.10f, 0.08f, 0.f, steps(7, 25), steps(4, 8)},
+         {steps(M_TURING, 5), steps(15, 64), steps(14, 65), 0.10f, 0.08f, 0.f, steps(7, 25), steps(4, 8)},
          {0.10f, 0.62f, 0.25f, 0.60f, 0.50f, 0.52f, 0.40f, 0.20f},
          {steps(3, 10), 0.56f, steps(5, 10), steps(5, 6), steps(3, 10), 0.5f, steps(0, 10), steps(0, 6)},
          {ARP_OFF, steps(2, 8), 0.f, 0.f, 0.5f, 1.f, 0.f, 0.f}, 0.50f, 0.55f, 0x3C3Cu},
         // 7 plucked arpeggio
         {{ty(E_PLUCK), 0.5f, 0.55f, 0.10f, 0.40f, 0.60f, 0.05f, 0.f},
-         {steps(M_EUCL, 5), steps(15, 32), steps(2, 33), steps(4, 32), 0.05f, 0.f, steps(5, 25), steps(2, 8)},
+         {steps(M_EUCL, 5), steps(15, 64), steps(2, 65), steps(4, 64), 0.05f, 0.f, steps(5, 25), steps(2, 8)},
          {0.f, 0.55f, 0.f, 0.45f, 0.40f, 0.45f, 0.40f, 0.25f},
          {steps(0, 10), 0.68f, steps(0, 10), steps(0, 6), steps(3, 10), 0.5f, steps(0, 10), steps(0, 6)},
          {steps(3, 8), steps(2, 8), steps(1, 8), steps(1, 4), 0.45f, steps(7, 16), 0.20f, 0.30f}, 0.45f, 0.50f, 0x2468u},
         // 8 acid line (silent in scene A, comes in with scene B)
         {{ty(E_ACID), 0.5f, 0.28f, 0.72f, 0.55f, 0.35f, 0.30f, 0.55f},
-         {steps(M_TURING, 5), steps(15, 32), steps(20, 33), 0.20f, 0.10f, 0.f, steps(12, 25), steps(2, 8)},
+         {steps(M_TURING, 5), steps(15, 64), steps(40, 65), 0.20f, 0.10f, 0.f, steps(12, 25), steps(2, 8)},
          {0.f, 0.45f, 0.60f, 0.20f, 0.62f, 0.50f, 0.35f, 0.30f},
          {steps(1, 10), 0.75f, steps(0, 10), steps(1, 6), steps(3, 10), 0.5f, steps(0, 10), steps(0, 6)},
          {ARP_OFF, steps(2, 8), 0.f, 0.f, 0.5f, 1.f, 0.f, 0.f}, 0.25f, 0.15f, 0xB00Bu},
@@ -501,23 +504,23 @@ void Engine::defaults() {
 
     Scene& B = scene[1];
     B = A;
-    B.tp[0].seq[Q_DENS] = steps(13, 33);
+    B.tp[0].seq[Q_DENS] = steps(26, 65);
     B.tp[0].seq[Q_RANGE] = steps(10, 25);
     B.tp[0].snd[S_CUTOFF] = 0.33f;
-    B.tp[1].seq[Q_DENS] = steps(4, 33);
-    B.tp[2].seq[Q_DENS] = steps(18, 33);
+    B.tp[1].seq[Q_DENS] = steps(4, 65);
+    B.tp[2].seq[Q_DENS] = steps(36, 65);
     B.tp[2].seq[Q_RATCH] = 0.2f;
     {   // a clap on the backbeat
         TrackParams& c = B.tp[3];
         setv(c.snd, {ty(E_CLAP), 0.5f, 0.62f, 0.30f, 0.35f, 0.45f, 0.15f, 0.10f});
-        setv(c.seq, {steps(M_EUCL, 5), steps(15, 32), steps(2, 33), steps(4, 32), 0.f, 0.f, 0.f, steps(2, 8)});
+        setv(c.seq, {steps(M_EUCL, 5), steps(15, 64), steps(2, 65), steps(4, 64), 0.f, 0.f, 0.f, steps(2, 8)});
         c.env[V_DEC] = 0.45f;
         c.send[0] = 0.20f;
         c.send[1] = 0.35f;
     }
     setv(B.tp[4].snd, {ty(E_CLOUD), 0.5f, 0.55f, 0.10f, 0.50f, 0.45f, 0.40f, steps(3, 7)});
     B.tp[5].snd[S_AUX] = steps(4, 7);
-    B.tp[5].seq[Q_DENS] = steps(9, 33);
+    B.tp[5].seq[Q_DENS] = steps(18, 65);
     B.tp[6].arp[A_MODE] = steps(4, 8);
     B.tp[7].mute = false;
     B.fx[F_DFDBK] = 0.58f;
@@ -580,11 +583,12 @@ void Engine::impulse(int sc, int ti, bool wild) {
     for (int k : idx) p.snd[k] = clamp01(p.snd[k] + rng.bi() * amt);
     if (type != E_FM) p.snd[S_CHAR] = clamp01(p.snd[S_CHAR] + rng.bi() * amt);
     int m = seqMode(p), len = seqLen(p);
-    if (m == M_EUCL) p.seq[Q_ROT] = steps(int(rng.next() % uint32_t(len)), 32);
+    if (m == M_EUCL) p.seq[Q_ROT] = steps(int(rng.next() % uint32_t(len)), NSTEPS);
     if (m == M_CHAOS) p.seq[Q_ROT] = rng.uni();
     if (wild) {
-        p.seq[Q_MODE] = steps(int(rng.next() % M_COUNT), M_COUNT);
-        p.seq[Q_DENS] = steps(2 + int(rng.next() % 9), 33);
+        int nm = int(rng.next() % M_COUNT), d = 2 + int(rng.next() % 9);
+        p.seq[Q_MODE] = steps(nm, M_COUNT);
+        p.seq[Q_DENS] = steps(hitMode(nm) ? d : 2 * d, NSTEPS + 1);  // hits, or d/32 as a density
         p.seq[Q_MUT] = rng.uni() * 0.5f;
         if (hasChord(type)) p.snd[S_AUX] = steps(int(rng.next() % 7), 7);
         if (type == E_FM) p.snd[S_CHAR] = rng.uni();
@@ -649,14 +653,15 @@ void Engine::evolveSeq(int i) {
     float s = tr.rng.uni() < 0.5f ? -1.f : 1.f;
     int what = int(tr.rng.next() % 3);
     auto bumpDens = [&] {
-        int d = ival(p.seq[Q_DENS], 33) + int(s);
-        d = std::max(1, std::min(d, std::max(1, m == M_EUCL || m == M_LOGIC ? len - 1 : 28)));
-        p.seq[Q_DENS] = steps(d, 33);
+        bool hits = hitMode(m);
+        int d = seqDens(p) + int(s) * (hits ? 1 : 2);
+        d = hits ? std::max(1, std::min(d, std::max(1, len - 1))) : std::max(2, std::min(d, 56));
+        p.seq[Q_DENS] = steps(d, NSTEPS + 1);
     };
     switch (m) {
         case M_EUCL:
             if (what == 0) bumpDens();
-            else p.seq[Q_ROT] = steps((ival(p.seq[Q_ROT], 32) + (s > 0 ? 1 : len - 1)) % len, 32);
+            else p.seq[Q_ROT] = steps((ival(p.seq[Q_ROT], NSTEPS) + (s > 0 ? 1 : len - 1)) % len, NSTEPS);
             break;
         case M_TURING:
             if (what == 0) bumpDens();
@@ -664,7 +669,7 @@ void Engine::evolveSeq(int i) {
             break;
         case M_LOGIC:
             if (what == 0) bumpDens();
-            else if (what == 1) p.seq[Q_ROT] = clamp01(p.seq[Q_ROT] + s / 32.f);
+            else if (what == 1) p.seq[Q_ROT] = clamp01(p.seq[Q_ROT] + s / float(NSTEPS));
             else p.seq[Q_MUT] = steps(int(tr.rng.next() % 5), 5);
             break;
         case M_CHAOS:
@@ -687,32 +692,35 @@ void Engine::stepTrack(int ti, double when) {
     if (i == 0 && tr.count > 0) evolveSeq(ti);
     tr.cur = i;
 
-    uint32_t mask = len >= 32 ? 0xFFFFFFFFu : ((1u << len) - 1u);
+    uint64_t mask = len >= 64 ? ~uint64_t(0) : ((uint64_t(1) << len) - 1u);
+    // registers seeded with 32 bits or less get their upper half filled once a sequence needs it
+    if (len > 32 && (tr.reg >> 32) == 0) tr.reg |= uint64_t(hash32(uint32_t(tr.reg) ^ 0x51ED27u) | 1u) << 32;
     float mut = (m == M_EUCL || m == M_TURING) ? p.seq[Q_MUT] : 0.f;
-    uint32_t bit = (tr.reg >> (len - 1)) & 1u;
+    uint64_t bit = (tr.reg >> (len - 1)) & 1u;
     if (tr.rng.uni() < mut * mut) bit ^= 1u;
     tr.reg = ((tr.reg << 1) | bit) & mask;
     if (tr.reg == 0u) tr.reg = (0x5u & mask) ? (0x5u & mask) : 1u;
 
+    uint32_t r32 = uint32_t(tr.reg ^ (tr.reg >> 32));  // equals the register while it fits in 32 bits
     float pitch = len >= 8 ? float((tr.reg >> (len - 8)) & 0xFFu) / 255.f : float(tr.reg) / float(mask);
-    float gateVal = float(hash32(tr.reg * 2u + 1u) >> 8) / 16777216.f;
-    float vel = (hash32(tr.reg + 77u) & 1u) ? 1.f : 0.72f;
-    int dens = ival(p.seq[Q_DENS], 33);
+    float gateVal = float(hash32(r32 * 2u + 1u) >> 8) / 16777216.f;
+    float vel = (hash32(r32 + 77u) & 1u) ? 1.f : 0.72f;
+    int dens = seqDens(p);
     bool gate = false;
     int octave = 0;
 
     switch (m) {
         case M_EUCL:
-            gate = euclid(i, len, std::min(dens, len), ival(p.seq[Q_ROT], 32) % len);
+            gate = euclid(i, len, std::min(dens, len), ival(p.seq[Q_ROT], NSTEPS) % len);
             break;
         case M_TURING:
-            gate = gateVal < float(dens) / 32.f;
+            gate = gateVal < densFrac(dens);
             if (tr.rng.uni() < p.seq[Q_ROT] * 0.5f) octave = 12;
             break;
         case M_LOGIC: {
             int lb = std::max(1, len - 1);
             bool a = euclid(i, len, std::min(dens, len), 0);
-            bool b = euclid(int(tr.count % uint64_t(lb)), lb, std::min(ival(p.seq[Q_ROT], 33), lb), 0);
+            bool b = euclid(int(tr.count % uint64_t(lb)), lb, std::min(ival(p.seq[Q_ROT], NSTEPS + 1), lb), 0);
             switch (ival(p.seq[Q_MUT], 5)) {
                 case 0: gate = a && b; break;
                 case 1: gate = a || b; break;
@@ -726,7 +734,7 @@ void Engine::stepTrack(int ti, double when) {
             if (i == 0) tr.chaosX = 0.05f + 0.9f * p.seq[Q_ROT];
             float r = 3.4f + 0.6f * p.seq[Q_MUT];
             tr.chaosX = std::min(0.999f, std::max(0.001f, r * tr.chaosX * (1.f - tr.chaosX)));
-            gate = tr.chaosX > 1.f - float(dens) / 32.f;
+            gate = tr.chaosX > 1.f - densFrac(dens);
             pitch = tr.chaosX;
             break;
         }
@@ -750,7 +758,7 @@ void Engine::stepTrack(int ti, double when) {
             }
             uint32_t cell = uint32_t(tr.cartY * 4 + tr.cartX);
             uint32_t h = hash32(tr.cartSeed ^ (cell * 0x45D9F3Bu));
-            gate = float(h >> 8) / 16777216.f < float(dens) / 32.f;
+            gate = float(h >> 8) / 16777216.f < densFrac(dens);
             pitch = float(hash32(h) >> 8) / 16777216.f;
             vel = (h & 1u) ? 1.f : 0.75f;
             break;
@@ -818,7 +826,7 @@ void Engine::arpNote(int ti) {
     int mode = ival(p.arp[A_MODE], 8);
     int chord = ival(p.arp[A_CHORD], 8), clen = ARP_CHORD_LEN[chord];
     int oct = ival(p.arp[A_OCT], 4) + 1, n = clen * oct;
-    int k = arpIndex(mode, tr.arpStep, n, tr.reg);
+    int k = arpIndex(mode, tr.arpStep, n, uint32_t(tr.reg ^ (tr.reg >> 32)));
     tr.arpStep++;
     if (tr.rng.uni() < p.arp[A_SKIP] * 0.7f) return;  // a rest
     float rel = tr.arpRel + float(ARP_CHORD[chord][k % clen] + 12 * (k / clen));
@@ -1434,8 +1442,8 @@ void Engine::process(float* out, int frames) {
 bool Engine::save(const char* path) const {
     FILE* f = fopen(path, "w");
     if (!f) return false;
-    fprintf(f, "SINUSBOX 5\nBPM %.2f\nLIVE %d\n", double(bpm), live);
-    for (int i = 0; i < NTRACKS; i++) fprintf(f, "REG %d %u %u\n", i, t[i].reg, t[i].cartSeed);
+    fprintf(f, "SINUSBOX 6\nBPM %.2f\nLIVE %d\n", double(bpm), live);
+    for (int i = 0; i < NTRACKS; i++) fprintf(f, "REG %d %llu %u\n", i, (unsigned long long)t[i].reg, t[i].cartSeed);
     for (int sc = 0; sc < 2; sc++) {
         const Scene& S = scene[sc];
         fprintf(f, "SCENE %d\nFX", sc);
@@ -1462,6 +1470,16 @@ bool Engine::save(const char* path) const {
     return true;
 }
 
+// Files before version 6 knew at most 32 steps: LENGTH 1..32, DENS 0..32 (hits, or a density in 32nds)
+// and ROTATE 0..31 / HITS B 0..32. Same values, new scale: the song plays exactly as before.
+static void upgradeSeq32(float* q) {
+    int m = ival(q[Q_MODE], M_COUNT), d = ival(q[Q_DENS], 33);
+    q[Q_LEN] = steps(ival(q[Q_LEN], 32), NSTEPS);
+    q[Q_DENS] = steps(hitMode(m) ? d : 2 * d, NSTEPS + 1);
+    if (m == M_EUCL) q[Q_ROT] = steps(ival(q[Q_ROT], 32), NSTEPS);
+    if (m == M_LOGIC) q[Q_ROT] = steps(ival(q[Q_ROT], 33), NSTEPS + 1);
+}
+
 bool Engine::load(const char* path) {
     FILE* f = fopen(path, "r");
     if (!f) return false;
@@ -1469,7 +1487,7 @@ bool Engine::load(const char* path) {
     if (!fgets(line, sizeof line, f)) { fclose(f); return false; }
     // version 2: six tracks and eight engines. Tracks 7 and 8 come from the example song, muted.
     int ver = 0;
-    if (sscanf(line, "SINUSBOX %d", &ver) != 1 || ver < 2 || ver > 5) { fclose(f); return false; }
+    if (sscanf(line, "SINUSBOX %d", &ver) != 1 || ver < 2 || ver > 6) { fclose(f); return false; }
     bool v2 = ver == 2;
     if (v2) defaults();
     for (auto& S : scene)
@@ -1487,13 +1505,14 @@ bool Engine::load(const char* path) {
     int sc = 0;
     while (fgets(line, sizeof line, f)) {
         int i, a, c;
-        unsigned u1, u2;
+        unsigned long long u1;
+        unsigned u2;
         float x[F_COUNT], val, val2;
         char tag[16];
         if (sscanf(line, "BPM %f", &val) == 1) bpm = std::max(40.f, std::min(240.f, val));
         else if (sscanf(line, "LIVE %d", &a) == 1) live = a & 1;
         else if (sscanf(line, "SCENE %d", &a) == 1) sc = a & 1;
-        else if (sscanf(line, "REG %d %u %u", &i, &u1, &u2) == 3 && i >= 0 && i < NTRACKS) { t[i].reg = u1; t[i].cartSeed = u2; }
+        else if (sscanf(line, "REG %d %llu %u", &i, &u1, &u2) == 3 && i >= 0 && i < NTRACKS) { t[i].reg = u1; t[i].cartSeed = u2; }
         else if (sscanf(line, "FX %f %f %f %f %f %f %f %f %f %f", &x[0], &x[1], &x[2], &x[3], &x[4], &x[5], &x[6], &x[7],
                         &x[8], &x[9]) == F_COUNT)
             for (int k = 0; k < F_COUNT; k++) scene[sc].fx[k] = clamp01(x[k]);
@@ -1516,6 +1535,7 @@ bool Engine::load(const char* path) {
             if (ver == 2 && dst == p.snd) p.snd[S_TYPE] = steps(V2_TYPE[ival(x[0], 8)], E_COUNT);
             if (ver == 3 && dst == p.snd) p.snd[S_TYPE] = steps(V3_TYPE[ival(x[0], 11)], E_COUNT);
             if (ver == 4 && dst == p.snd) p.snd[S_TYPE] = steps(ival(x[0], 19), E_COUNT);
+            if (ver <= 5 && dst == p.seq) upgradeSeq32(p.seq);
         }
     }
     fclose(f);
